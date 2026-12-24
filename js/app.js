@@ -144,7 +144,7 @@ function setup() {
   const step = (k, title, note, min, max) => `<div class="step"><span><b class="tick">${title}</b><small class="tick">${note}</small></span><button data-act="step" data-k="${k}" data-v="-2" ${s[k] <= min ? 'disabled' : ''} aria-label="Fewer ${k}">−</button><button data-act="step" data-k="${k}" data-v="2" ${s[k] >= max ? 'disabled' : ''} aria-label="More ${k}">+</button></div>`;
   return `<div class="page">${bar(back('home'))}
   ${choice('mode', [['bot', 'Bot'], ['friend', 'Friend'], ['practice', 'Practice']], s.mode)}
-  ${s.mode === 'bot' ? `<div class="roster"><div class="hero"><img data-key="${b.id}" src="img/${b.id}-smug.png" alt=""><div><q class="even">${tallest(b, x => esc(x.lines.greeting[0]))}</q>
+  ${s.mode === 'bot' ? `<div class="roster"><div class="hero"><img data-key="${b.id}" src="img/${b.id}-smug.png" alt=""><div><q class="even">${tallest(b, x => esc(x.welcome))}</q>
   <h1 data-key="${b.id}">${b.name}</h1><span class="soft">${b.avg} avg, ${STYLE[b.style]}</span></div></div>
   <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}, ${x.avg} average"><span class="tile"><img class="face" src="img/${x.id}-neutral.png" alt=""></span><b>${x.avg}</b></button>`).join('')}</div></div>` : ''}
   ${s.mode === 'friend' ? `<label class="field">Your friend’s name<input id="friend" maxlength="14" autocomplete="off" enterkeyhint="done" value="${esc(db.friend)}"></label>` : ''}
