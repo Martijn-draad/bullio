@@ -1,13 +1,19 @@
 // Sound effects, the crowd and the caller. Recorded files, made by tools/sound. iOS only allows sound after a tap.
-let ctx = null, on = true, fx = null, talk = null, speaking = [], packs = null;
+let ctx = null, on = true, fx = null, talk = null, all = null, soft = null, volume = 1, effects = 1, caller = true, speaking = [], packs = null;
 const clips = new Map();
 export const setSound = v => { on = v; if (!v) hush(); };
+/** From 0 to 1. The effects have their own share of the whole. */
+export function setVolumes(v, e, says) {
+  volume = v; effects = e; caller = says;
+  if (!says) hush();
+  if (ctx) { all.gain.setTargetAtTime(v, ctx.currentTime, .02); soft.gain.setTargetAtTime(e, ctx.currentTime, .02); }
+}
 export function unlock() {
   try { navigator.audioSession && (navigator.audioSession.type = 'play-and-record'); } catch {}
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const even = ctx.createDynamicsCompressor(); even.threshold.value = -10; even.ratio.value = 4; even.connect(ctx.destination);
-    fx = ctx.createGain(); fx.connect(even); talk = ctx.createGain(); talk.connect(even);
+    const even = ctx.createDynamicsCompressor(); even.threshold.value = -10; even.ratio.value = 4; all = ctx.createGain(); all.gain.value = volume; even.connect(all).connect(ctx.destination); soft = ctx.createGain(); soft.gain.value = effects; soft.connect(even);
+    fx = ctx.createGain(); fx.connect(soft); talk = ctx.createGain(); talk.connect(even);
     // The short effects are ready before the first dart, a line of the caller is unpacked when it is needed.
     load().then(p => Object.keys(p.effects.index).forEach(k => clip('effects', k))).catch(() => {});
   }
@@ -45,7 +51,7 @@ let turn = 0;
 export function hush() { turn++; for (const s of speaking) try { s.stop(); } catch {} speaking = []; }
 /** The caller says these lines after each other. A number is a pause in seconds. He never talks through himself. */
 export async function call(...lines) {
-  if (!ready()) return;
+  if (!ready() || !caller) return;
   hush(); const mine = turn;
   try {
     const parts = await Promise.all(lines.map(l => typeof l === 'number' ? l : clip('caller', l)));

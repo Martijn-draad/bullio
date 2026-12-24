@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Match, statsOf, route, value, isDouble, segmentAt, centerOf, polar } from '../js/core.js';
 import { Pipeline, detectBoard, inverse, apply, reading, placement, homography } from '../js/vision.js';
 import { BotBrain, botBy, coachAt, firstGoal } from '../js/bots.js';
+import { matchTable } from '../js/export.js';
 import { Scene, rng } from './scene.js';
 let n = 0; const ok = (name, f) => { f(); n++; console.log('ok', name); };
 const set = (o = {}) => ({ start: 501, out: 'double', legs: 1, sets: 1, first: 0, ...o });
@@ -35,6 +36,11 @@ ok('the Coach plays at the average you set', () => {
   assert.equal(botBy('own-55').avg, 55); assert.equal(botBy('own-55-doubles-red').id, 'own-55');
   for (const id of ['own-3', 'own-57', 'own-', 'own', 'nobody']) assert.equal(botBy(id), undefined);
   assert.equal(firstGoal(43.2), 50); assert.equal(firstGoal(null), 45); assert.equal(firstGoal(140), 100);
+});
+ok('matches export as a table', () => {
+  const s = { avg: 101, darts: 3, best: 101, n100: 1, n180: 0, outs: 1, chances: 1, bestOut: 101 }, at = +new Date(2026, 0, 5, 12);
+  const rows = matchTable([{ at, settings: { start: 101 }, players: [{ name: 'Me' }, { name: '=Big, "Moe"' }], winner: 0, score: [1, 0], stats: [s] }, { at: at + 1, settings: { start: 501 }, players: [{ name: 'Me' }], score: [1], stats: [{ ...s, avg: null }] }]).split('\r\n');
+  assert.equal(rows.length, 4); assert.equal(rows[1].slice(0, 32), '2026-01-05,501,"Practice",,,,3,1'); assert.equal(rows[2], `2026-01-05,101,"'=Big, ""Moe""",Won,1-0,101.0,3,101,1,0,1,1,101`);
 });
 ok('board found within 2 mm', () => {
   for (const [x, y, light] of [[-700, 100, 1], [420, -340, .7], [0, -100, 1], [600, -200, .8]]) {

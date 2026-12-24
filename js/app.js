@@ -7,7 +7,8 @@ import { boardSVG, tapped } from './board.js';
 import { LOGO, MARK } from './logo.js';
 import * as account from './account.js';
 import { load, Cropper } from './photo.js';
-import { setSound, unlock, play } from './sound.js';
+import { call, setSound, setVolumes, unlock, play } from './sound.js';
+import { matchTable } from './export.js';
 import { put, enter, leave, ghost, reveal } from './motion.js';
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -19,9 +20,13 @@ const one = n => n == null ? '–' : n.toFixed(1);
 const KEY = 'bullio';
 const db = Object.assign({ me: null, goal: null, friend: '', history: [], active: null, input: 'camera', sound: true, setup: { mode: 'bot', bot: 'otis', start: 501, out: 'double', legs: 3, sets: 1, first: 0 } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { console.warn('Could not save', e); } };
+/** What you can set. Everything here is on the settings screen. Port of AppSettings. */
+const PREFS = { volume: 1, effects: 1, caller: true, calls: true, help: true, talk: true, vibrate: true, pace: 'normal', awake: true, film: true };
+db.prefs = { ...PREFS, ...db.prefs };
+const applySound = () => { setSound(db.sound); setVolumes(db.prefs.volume, db.prefs.effects, db.prefs.caller); };
 if (db.input === 'board') db.input = 'camera'; // the board is part of the camera view now
 if (db.own) { db.goal = db.own.goal; delete db.own; } // the first version of the Coach
-setSound(db.sound);
+applySound();
 for (const m of db.history) m.id ??= 'web-' + m.at; // matches from before accounts
 // A bot can get a new name in an update; saved matches follow.
 for (const m of [db.active, ...db.history]) for (const p of m?.players ?? []) if (p.bot) p.name = botBy(p.bot)?.name ?? p.name;
@@ -131,7 +136,7 @@ function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
   <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
-  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?4" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
+  <button class="play" data-act="go" data-v="setup">${film && db.prefs.film ? '<video class="film" src="img/board-hero.mp4?4" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   ${section('Challenge a bot', 'All bots', 'botlist')}
   <div class="bots cards">${[...BOTS, coach()].map(botCard).join('')}</div>
@@ -152,14 +157,30 @@ function botlist() {
 }
 /** Port of SettingsView. */
 function settings() {
-  const s = account.current();
+  const s = account.current(), p = db.prefs, n = db.history.length;
+  const flip = (k, title, note = '', on = p[k], off = false) => `<button class="opt" role="switch" data-act="pref" data-k="${k}" aria-checked="${!!on}" ${off ? 'disabled' : ''}><span>${title}${note && `<small>${note}</small>`}</span><i></i></button>`;
+  const range = (k, title) => { const v = Math.round(p[k] * 100); return `<label class="slide ${db.sound ? '' : 'off'}">${title}<output>${v}%</output><input type="range" min="0" max="100" step="5" value="${v}" data-pref="${k}" style="--at:${v}%" ${db.sound ? '' : 'disabled'}></label>`; };
   return `<div class="page">${bar('<h1>Settings</h1>')}
-  <h2>Sound</h2>${choice('sound', [['on', 'On'], ['off', 'Off']], db.sound ? 'on' : 'off')}
+  <h2>Sound</h2><div class="opts">${flip('sound', 'Sound', '', db.sound)}${range('volume', 'Volume')}${range('effects', 'Sound effects')}${flip('caller', 'Caller', 'Calls the score of every visit', p.caller, !db.sound)}${flip('calls', 'Checkout calls', 'Says what you need when you can finish', p.calls, !db.sound || !p.caller)}</div>
+  <button class="secondary" data-act="testSound" ${db.sound ? '' : 'disabled'}>Play a test sound</button>
+  <h2>Match</h2><div class="opts">${flip('help', 'Checkout help', 'Shows the darts that finish the leg')}${flip('talk', 'Talking bots', 'Speech bubbles during the match')}${navigator.vibrate ? flip('vibrate', 'Vibrate on every dart') : ''}</div>
+  <h3>Bot speed</h3>${choice('pace', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['fast', 'Fast']], p.pace)}
   <h2>Scoring</h2>${choice('input', [['camera', 'Camera'], ['pad', 'By hand']], db.input === 'camera' ? 'camera' : 'pad')}
   <p class="soft">Try the camera on your own board before a match. Nothing is recorded or sent: every picture is analysed on this phone and then dropped.</p>
   <button class="secondary" data-act="aim">Test the camera</button>
+  <h2>Display</h2><div class="opts">${navigator.wakeLock ? flip('awake', 'Keep the screen on', 'During a match') : ''}${flip('film', 'Film behind Play', 'Off saves some battery')}</div>
+  <h2>Your data</h2><p class="soft">${n ? `Save ${n === 1 ? 'your match' : `all ${n} matches`} as a table for Numbers or Excel.` : 'Your matches can be saved as a table after the first one.'}</p>
+  <button class="secondary" data-act="exportMatches" ${n ? '' : 'disabled'}>Export matches</button><button class="secondary" data-act="restore">Restore default settings</button>
+  ${s ? '' : `<button class="link bad" data-act="askErase">Erase player and matches</button>`}
   ${!account.hasBackend ? '' : `<h2>Account</h2>${s ? `<p class="soft">${esc(s.email)}</p><button class="secondary" data-act="signOut">Sign out</button>${link('Delete account', 'askDelete', '')}`
-    : `<p class="soft">With an account your matches follow you to every device.</p><button class="secondary" data-act="go" data-v="register">Create account</button>${link('Sign in', 'go', 'signin')}`}<p class="problem" role="alert"></p>`}</div>`;
+    : `<p class="soft">With an account your matches follow you to every device.</p><button class="secondary" data-act="go" data-v="register">Create account</button>${link('Sign in', 'go', 'signin')}`}`}<p class="problem" role="alert"></p></div>`;
+}
+/** Through the share sheet of the phone, or as a download where there is none. */
+async function exportMatches() {
+  const file = new File([matchTable(db.history)], 'bullio-matches.csv', { type: 'text/csv' });
+  if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') throw e; });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 /** Everything you threw, and every match. */
 function stats() {
@@ -235,13 +256,13 @@ function openMatch(match) {
   session?.stop();
   db.active = match.m; save();
   session = new Session(match, {
-    render: () => screen === 'match' && renderMatch(), input: () => db.input,
+    render: () => screen === 'match' && renderMatch(), input: () => db.input, prefs: () => db.prefs,
     save: () => { db.active = session.e.finished ? db.active : session.e.m; save(); },
     finish: () => { result = session.summary(); db.history.unshift(result); db.history.length = Math.min(db.history.length, 200); db.active = null; save(); sync(); if (result.winner === 0 && result.players[1]) play('win'); go('result'); },
   });
   camera.onchange = () => { if (session) renderMatch(); renderAim(); };
   if (db.input === 'camera') camera.start();
-  wake(true);
+  wake(db.prefs.awake);
   session.begin();
   scrollTo(0, 0); enter(app, 10, 280, 70);
 }
@@ -268,7 +289,7 @@ function panel(i) {
   const recent = e.leg.visits.filter(v => v.player === i && complete(v)).slice(-4).reverse();
   let darts = '';
   if (active) {
-    const v = e.finished ? e.lastThrown : e.visit, route = e.route(i) ?? [];
+    const v = e.finished ? e.lastThrown : e.visit, route = db.prefs.help && e.route(i) || [];
     darts = `<div class="darts">${[0, 1, 2].map(k => {
       const d = v.darts[k], hint = !d && route[k - v.darts.length];
       return `<button data-act="fix" data-v="${k}" class="${d ? 'thrown' : ''}" ${d && !session.botTurn && !e.finished ? '' : 'disabled'} aria-pressed="${session.correcting === k}" aria-label="${d ? `Dart ${k + 1}, ${spoken(d.s)}. Tap to correct.` : hint ? 'Aim at ' + spoken(hint) : `Dart ${k + 1} not thrown`}">${d?.s ?? (hint || '')}</button>`;
@@ -289,7 +310,7 @@ function renderDock() {
     $('#cam').classList.toggle('live', !!camera.stream);
     $('#cam').classList.toggle('ready', !!camera.stream && camera.status === 'ready');
     tap.disabled = !open; tap.setAttribute('aria-label', open ? 'Tap where the dart landed' : 'Darts on the board');
-    put(tap, boardSVG(e.visit.darts.map(where), e.route(e.player)?.[0]));
+    put(tap, boardSVG(e.visit.darts.map(where), db.prefs.help && e.route(e.player)?.[0]));
     placeFilm(video, $('svg', tap));
     return put($('#panel'), cameraPanel());
   }
@@ -406,8 +427,14 @@ const ACTIONS = {
   askDelete: () => openSheet('ask', '<h2>Delete your account?</h2><p>This removes your account, photo and all matches, everywhere. It can’t be undone.</p><p class="problem" role="alert"></p><button class="primary" data-act="close">Keep my account</button><button class="secondary bad" data-act="deleteAccount">Delete account</button>'),
   deleteAccount: (v, k, ev, b) => busy(b, async () => { await account.deleteAccount(); sheet.close(); forget(); }),
   challenge: v => { db.setup.mode = 'bot'; db.setup.bot = v; save(); go('setup'); },
-  set: (v, k) => { if (k === 'input') db.input = v; else if (k === 'sound') setSound(db.sound = v === 'on'); else if (k === 'unit') playFor(v); else db.setup[k] = /^\d+$/.test(v) ? +v : v; save(); render(); },
+  set: (v, k) => { if (k === 'input') db.input = v; else if (k === 'pace') db.prefs.pace = v; else if (k === 'unit') playFor(v); else db.setup[k] = /^\d+$/.test(v) ? +v : v; save(); render(); },
   goal: v => { db.goal = coach().avg + +v; if (screen === 'setup') db.setup.bot = 'own-'; save(); render(); },
+  pref: (v, k) => { if (k === 'sound') db.sound = !db.sound; else db.prefs[k] = !db.prefs[k]; applySound(); save(); render(); },
+  testSound: () => { unlock(); applySound(); play('treble'); play('max'); call(.3, 'n180'); },
+  exportMatches: (v, k, ev, b) => busy(b, exportMatches),
+  restore: (v, k, ev, b) => { db.prefs = { ...PREFS }; db.sound = true; applySound(); save(); render(); for (const r of document.querySelectorAll('[data-pref]')) { r.value = db.prefs[r.dataset.pref] * 100; slide(r); } b.textContent = 'Settings restored'; setTimeout(() => { b.textContent = 'Restore default settings'; }, 2400); },
+  askErase: () => openSheet('ask', '<h2>Erase this player?</h2><p>All matches and statistics are removed from this phone. It can’t be undone.</p><button class="primary" data-act="close">Keep my player</button><button class="secondary bad" data-act="erase">Erase everything</button>'),
+  erase: () => { sheet.close(); forget(); },
   step: (v, k) => { db.setup[k] += +v; save(); render(); },
   start: startMatch,
   resume: () => openMatch(Match.from(db.active)),
@@ -517,6 +544,10 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('input', e => { if (e.target.getAttribute('aria-invalid') === 'true') { e.target.removeAttribute('aria-invalid'); $('em', e.target.closest('.field')).textContent = ''; } if (e.target.name === 'name' || e.target.name === 'username') { draft.name = e.target.value; if (!draft.photo) refreshLetters(); } if (e.target.name === 'email') mail = e.target.value.trim(); if (e.target.id === 'friend') { db.friend = e.target.value.trim(); save(); } });
 const refreshLetters = () => { const t = $('.pick text', app); if (t) t.textContent = initials(draft.name || '?'); };
+/** A volume follows the thumb, with a sound at the end to hear it. */
+const slide = r => { r.style.setProperty('--at', r.value + '%'); r.closest('.slide').querySelector('output').textContent = r.value + '%'; };
+document.addEventListener('input', e => { const k = e.target.dataset?.pref; if (k) { db.prefs[k] = e.target.value / 100; slide(e.target); applySound(); save(); } });
+document.addEventListener('change', e => { if (e.target.dataset?.pref) { unlock(); applySound(); play('treble'); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'friend') e.target.blur(); });
 
 // MARK: Phone. It is a scoreboard, so it must not fall asleep between visits.

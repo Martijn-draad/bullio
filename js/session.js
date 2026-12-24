@@ -20,6 +20,7 @@ export class Session {
     Object.assign(this, { moment: null, mood: 'neutral', line: null, throwing: false, q: null, botDarts: [], correcting: null, onBoard: false, leftover: false, filled: 0, run: 0 });
     camera.onevent = e => this.vision(e);
   }
+  get prefs() { return this.h.prefs?.() ?? { calls: true, talk: true, caller: true, vibrate: true, pace: 'normal' }; }
   get botTurn() { return !this.e.finished && !!this.brains[this.e.player]; }
   render() { this.h.render(); }
   begin() {
@@ -64,7 +65,7 @@ export class Session {
   apply(dart, quiet) {
     const ev = this.e.apply(dart);
     this.filled = 0;
-    if (!quiet) { play(landing(dart.s)); navigator.vibrate?.(15); }
+    if (!quiet) { play(landing(dart.s)); if (this.prefs.vibrate) navigator.vibrate?.(15); }
     if (ev.some(e => e.t === 'visit')) this.ended(ev); else this.present(ev);
     this.after();
   }
@@ -84,7 +85,7 @@ export class Session {
   async runBot() {
     if (!this.botTurn || this.throwing) return;
     this.throwing = true;
-    const run = this.run, p = this.e.player, wait = ms => new Promise(r => setTimeout(r, ms));
+    const run = this.run, p = this.e.player, pace = { relaxed: 1.5, fast: .45 }[this.prefs.pace] ?? 1, wait = ms => new Promise(r => setTimeout(r, ms * pace));
     await wait(this.moment ? 2000 : 900);
     if (run !== this.run) return;
     this.botDarts = []; this.render();
@@ -102,12 +103,12 @@ export class Session {
     this.render();
   }
   say(lines, mood, ms = 2400) {
-    this.line = any(lines); this.mood = mood;
+    this.line = this.prefs.talk ? any(lines) : null; this.mood = mood;
     clearTimeout(this.lt);
     this.lt = setTimeout(() => { this.line = null; this.mood = 'neutral'; this.render(); }, ms);
   }
   /** After the score, the caller tells the next player what is left when it can be finished. */
-  requires() { const e = this.e, n = e.remaining(e.player); return !e.finished && n <= 170 && e.route(e.player) ? [.25, 'need', 'n' + n] : []; }
+  requires() { const e = this.e, n = e.remaining(e.player); return this.prefs.calls && !e.finished && n <= 170 && e.route(e.player) ? [.25, 'need', 'n' + n] : []; }
   present(ev) {
     const has = t => ev.some(e => e.t === t);
     for (const { t, p, n } of ev) {
@@ -116,7 +117,7 @@ export class Session {
       else if (t === 'bust') { this.show({ t: 'bust' }); play('bust'); call(.35, 'none', ...this.requires()); if (b) this.say(b.lines.bust, 'sad'); }
       else if (t === 'visit' && !has('checkout') && !has('bust')) {
         call(.3, n ? 'n' + n : 'none', ...this.requires());
-        if (n === 180) { this.show({ t: 'max' }); play('max'); } else if (n >= 100) { this.show({ t: 'big', n }); play('ton', n >= 140 ? 1 : .75); }
+        if (n === 180) { this.show({ t: 'max' }); play('max'); } else if (n >= 100) { this.show({ t: 'big', n }); play('ton', n >= 140 ? 1 : .75); } else if (!this.prefs.caller) play('score');
         if (b) {
           if (n === 180) this.say(b.lines.maximum, 'happy');
           else if (n >= Math.max(80, b.avg + 40)) this.say(b.lines.bigVisit, 'smug');
