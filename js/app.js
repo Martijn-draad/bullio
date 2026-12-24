@@ -227,14 +227,12 @@ function renderDock() {
   const cam = !bot && !fixing && mode === 'camera' && !e.finished;
   $('#cam').hidden = !cam; $('#pane').hidden = cam;
   if (cam) {
-    const video = $('#cam video'), tap = $('#cam .tap'), q = session.q, open = tappable();
+    const video = $('#cam video'), tap = $('#cam .tap'), open = tappable();
     if (video.srcObject !== camera.stream) { video.srcObject = camera.stream; video.play().catch(() => {}); }
     $('#cam').classList.toggle('live', !!camera.stream);
     $('#cam').classList.toggle('ready', !!camera.stream && camera.status === 'ready');
     tap.disabled = !open; tap.setAttribute('aria-label', open ? 'Tap where the dart landed' : 'Darts on the board');
-    // Between visits the board still shows the darts that have to come out.
-    const darts = q?.t === 'pull' ? session.landed : e.visit.darts.map(where);
-    put(tap, boardSVG(darts, q?.t === 'pull' ? null : e.route(e.player)?.[0]));
+    put(tap, boardSVG(e.visit.darts.map(where), e.route(e.player)?.[0]));
     placeFilm(video, $('svg', tap));
     return put($('#panel'), cameraPanel());
   }
@@ -251,7 +249,7 @@ function pad() {
 }
 const where = d => d.p ?? (d.s === 'Miss' ? null : centerOf(d.s));
 /** The board takes taps while the camera can't read or gives a hint, so no dart is counted twice. */
-const tappable = () => !session.botTurn && (camera.access !== 'granted' || (session.q ? session.q.t !== 'pull' : ['searching', 'lost'].includes(camera.status)));
+const tappable = () => !session.botTurn && (camera.access !== 'granted' || !!session.q || ['searching', 'lost'].includes(camera.status));
 /** Once the board is found, the filmed board lies exactly behind the drawn one. */
 function placeFilm(video, board) {
   const cal = camera.cal;
@@ -274,12 +272,12 @@ function cameraPanel() {
   }
   if (q?.t === 'tap') return note('Tap your dart', 'Where did it land? Or just throw on.') + hand;
   if (q?.t === 'missing') return note(q.n === 1 ? '1 dart missing' : `${q.n} darts missing`, 'Tap where it landed.') + btn(q.n === 1 ? 'It missed' : 'They missed', 'misses') + undo;
-  if (q?.t === 'pull') return note('Pull your darts', 'The next turn starts by itself.') + btn('It’s empty', 'empty') + undo;
   switch (camera.status) {
     case 'searching': return note('Finding your board', 'Show all of it. From the side is fine.') + view + hand;
     case 'lost': return note('Board lost', 'Point the phone at the empty board again.') + view + hand;
     case 'settling': return note('Keep it still', 'Looking at the empty board.') + view;
-    case 'moving': return note('Hold on', 'Waiting for a clear view.') + view + undo;
+    case 'moving': if (!session.e.visit.darts.length) break; // darts are being pulled, nothing to wait for
+      return note('Hold on', 'Waiting for a clear view.') + view + undo;
   }
   return `<h2 class="won">Throw</h2><p>Darts land here by themselves.</p>` + view + hand;
 }
@@ -358,14 +356,14 @@ const ACTIONS = {
   keep: () => { sheet.close(); go('home'); },
   drop: () => { sheet.close(); session.stop(); db.active = null; save(); go('home'); },
   sound: () => { db.sound = !db.sound; setSound(db.sound); save(); render(); },
-  input: v => { db.input = v; session.q = null; session.pull = false; save(); if (v === 'camera') camera.start(); else camera.stop(); render(); },
+  input: v => { db.input = v; session.q = null; save(); if (v === 'camera') camera.start(); else camera.stop(); render(); },
   ring: v => { ring = ring === v ? '' : v; render(); },
   dart: v => { ring = ''; session.enter(v); },
   board: (v, k, ev, el) => { const p = tapped($('svg', el), ev); session.enter(segmentAt(p), p); },
   undo: () => session.undo(),
   fix: v => { ring = ''; session.correcting = session.correcting === +v ? null : +v; render(); },
   fixCancel: () => { session.correcting = null; ring = ''; render(); },
-  misses: () => session.fillMisses(), empty: () => session.boardEmpty(),
+  misses: () => session.fillMisses(),
   camStart: () => camera.start(), aim: openAim, close: () => sheet.close(),
   search: () => camera.searchAgain(),
   hand: () => {
