@@ -33,6 +33,13 @@ const ICON = {
   pad: '<path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z" fill="currentColor" stroke="none"/>',
   back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', again: '<path d="M19 12a7 7 0 11-2.5-5.4M17 2v5h-5"/>',
 };
+/** The bar at the bottom. Same tabs as RootView.swift. */
+const TABS = {
+  home: ['Home', '<path d="M11 3.4a1.6 1.6 0 012 0l7.4 6.1a1.7 1.7 0 01.6 1.3v8.4a1.8 1.8 0 01-1.8 1.8h-4.1V15a1 1 0 00-1-1h-4.2a1 1 0 00-1 1v6H4.8a1.8 1.8 0 01-1.8-1.8v-8.4a1.7 1.7 0 01.6-1.3z"/>'],
+  botlist: ['Bots', '<circle cx="8.6" cy="8" r="4"/><path d="M1.5 19.3c0-3.5 3.2-5.7 7.1-5.7s7.1 2.2 7.1 5.7c0 .7-.5 1.2-1.2 1.2H2.7c-.7 0-1.2-.5-1.2-1.2zM15.3 11.7a3.7 3.7 0 100-7.3 6 6 0 010 7.3zM17.7 20.5h3.7c.7 0 1.1-.5 1.1-1.1 0-3-2.5-5.1-5.8-5.3 1.7 1.4 2.3 3.6 1 6.4z"/>'],
+  stats: ['Stats', '<rect x="3" y="12" width="4.8" height="9" rx="1.4"/><rect x="9.6" y="3" width="4.8" height="18" rx="1.4"/><rect x="16.2" y="8" width="4.8" height="13" rx="1.4"/>'],
+  player: ['Profile', '<path fill-rule="evenodd" d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 4.2a3.7 3.7 0 110 7.4 3.7 3.7 0 010-7.4zM5.9 17.6c1.1-1.9 3.4-3 6.1-3s5 1.1 6.1 3a8.3 8.3 0 01-12.2 0z"/>'],
+};
 const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const face = key => `<img class="face" src="img/${key}.png" alt="">`;
 /** The portrait on a bot card. Same as BotStand.swift. */
@@ -48,6 +55,7 @@ const choice = (name, options, now, act = 'set') => `<div class="choice" role="g
 
 let screen = 'home', session = null, result = null, ring = '', lastPlayer = null;
 function go(name) {
+  if (name === 'setup' && screen in TABS) setupFrom = screen;
   ghost(app);
   screen = name; app.html = null; app.innerHTML = ''; app.className = name;
   if (name !== 'match') { session?.stop(); session = null; wake(false); }
@@ -56,20 +64,28 @@ function go(name) {
 }
 function render() {
   if (!db.me && !GUEST.includes(screen)) screen = app.className = 'welcome';
+  renderNav();
   if (screen === 'match') return renderMatch();
   const first = app.html == null;
-  put(app, ({ home, player, setup, build, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
+  put(app, ({ home, botlist, stats, player, setup, build, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
   if (first) rollFilm($('.film', app));
 }
 
-// MARK: Player, home, setup, result
+function renderNav() {
+  const on = !!db.me && screen in TABS;
+  $('#nav').hidden = !on;
+  document.documentElement.classList.toggle('tabbed', on);
+  if (on) put($('#nav'), Object.entries(TABS).map(([id, [name, shape]]) => `<button data-act="go" data-v="${id}" ${id === screen ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>${name}</button>`).join(''));
+}
+
+// MARK: Player, home, bots, stats, setup, result
 const GUEST = ['welcome', 'player', 'register', 'verify', 'signin', 'forgot', 'reset'];
-let draft = { ...db.me }, mail = '';
+let draft = { ...db.me }, mail = '', setupFrom = 'home';
 const back = to => `<button class="iconbtn" data-act="go" data-v="${to}" aria-label="Back">${icon('back')}</button>`;
 /** Top of a screen inside the app: the mark sits in the right corner. */
 const bar = (left = '') => `<div class="bar">${left}${MARK}</div>`;
 const field = (name, label, attrs = '') => `<label class="field">${label}<input name="${name}" ${attrs}><em data-for="${name}" role="alert"></em></label>`;
-const form = (name, title, detail, fields, button, extra = '', from = 'welcome') => `<div class="page">${from === 'home' ? bar(back(from)) : back(from) + LOGO}<h1>${title}</h1><p class="soft">${detail}</p>
+const form = (name, title, detail, fields, button, extra = '', from = 'welcome') => `<div class="page">${from === 'home' ? bar(`<h1>${title}</h1>`) : `${back(from)}${LOGO}<h1>${title}</h1>`}<p class="soft">${detail}</p>
   <form data-form="${name}" novalidate>${fields}<p class="problem" role="alert"></p><button class="primary">${button}</button></form>${extra}</div>`;
 const link = (t, act, v) => `<button class="link" data-act="${act}" data-v="${v}">${t}</button>`;
 const EMAIL = () => field('email', 'Email', `type="email" autocomplete="email" autocapitalize="none" inputmode="email" value="${esc(mail)}"`);
@@ -107,21 +123,37 @@ function rollFilm(v) {
   // Out of sight it rests, which saves the battery.
   new IntersectionObserver(([e]) => e.isIntersecting ? v.play().catch(() => {}) : v.pause()).observe(v);
 }
+const botCard = b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><b class="title">${b.name}</b><strong>${b.avg}</strong><small>avg</small></span></button>`;
 function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
   <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
   <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?3" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
-  <h2>Challenge a bot</h2>
-  <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><b class="title">${b.name}</b><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}${ownCard()}</div>
-  <h2>Your numbers</h2>
-  <div class="numbers">${[[one(me.avg), 'Average'], [me.chances ? Math.round(me.outs / me.chances * 100) + '%' : '–', 'Checkout'], [me.n180, '180s']].map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>
-  <dl class="facts">${[['Highest visit', me.best || '–'], ['Highest checkout', me.bestOut || '–'], ['Visits of 100+', me.n100], ['Matches played', h.length], ['Matches won', h.filter(m => m.players[1] && m.winner === 0).length]].map(([t, n]) => `<div><dt>${t}</dt><dd>${n}</dd></div>`).join('')}</dl>
-  <h2>Recent matches</h2>${h.length ? h.slice(0, 8).map(m => {
+  ${section('Challenge a bot', 'All bots', 'botlist')}
+  <div class="bots cards">${BOTS.map(botCard).join('')}${ownCard()}</div>
+  ${section('Recent matches', 'See all', 'stats')}${matches(h.slice(0, 3))}
+  ${section('Your numbers', 'Statistics', 'stats')}
+  ${numbers(me)}</div>`;
+}
+/** A title with the way to the tab that shows all of it. */
+const section = (title, more, to) => `<div class="head"><h2>${title}</h2><button class="link" data-act="go" data-v="${to}">${more}</button></div>`;
+const numbers = me => `<div class="numbers">${[[one(me.avg), 'Average'], [me.chances ? Math.round(me.outs / me.chances * 100) + '%' : '–', 'Checkout'], [me.n180, '180s']].map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>`;
+const matches = list => list.length ? list.map(m => {
     const o = m.players[1], won = m.winner === 0;
     return `<div class="row">${o ? faceOf(o, 1) : faceOf(m.players[0], 0)}<span><b>${esc(o?.name ?? 'Practice')}</b><small>${m.settings.start}, ${new Date(m.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small></span><span class="end"><strong class="${won ? 'won' : ''}">${o ? m.score.join('–') : one(m.stats[0].avg)}</strong><small>${o ? `${won ? 'Won' : 'Lost'}, avg ${one(m.stats[0].avg)}` : 'average'}</small></span></div>`;
-  }).join('') : '<p class="soft">Your results show up here after the first one.</p>'}</div>`;
+  }).join('') : '<p class="soft">Your results show up here after the first one.</p>';
+/** Port of BotsView. */
+function botlist() {
+  return `<div class="page">${bar('<h1>Bots</h1>')}<div class="roster">${ownRow()}</div><div class="bots cards grid">${BOTS.map(botCard).join('')}</div></div>`;
+}
+/** Everything you threw, and every match. */
+function stats() {
+  const h = db.history, me = totals();
+  return `<div class="page">${bar('<h1>Statistics</h1>')}
+  ${numbers(me)}
+  <dl class="facts">${[['Highest visit', me.best || '–'], ['Highest checkout', me.bestOut || '–'], ['Visits of 100+', me.n100], ['Matches played', h.length], ['Matches won', h.filter(m => m.players[1] && m.winner === 0).length]].map(([t, n]) => `<div><dt>${t}</dt><dd>${n}</dd></div>`).join('')}</dl>
+  <h2>Match history</h2>${matches(h)}</div>`;
 }
 function totals() {
   const t = { points: 0, darts: 0, outs: 0, chances: 0, n180: 0, n100: 0 }, high = { best: 0, bestOut: 0 };
@@ -145,10 +177,10 @@ const hero = (b, all) => `<div class="hero"><img data-key="${b.img ?? b.id}" src
 /** A long name gets smaller letters. */
 const fit = name => name.length > 7 ? `style="font-size:${Math.round(24 * 7.5 / name.length)}px"` : '';
 const chosen = () => { const id = db.setup.bot; return isOwn(id) ? (db.own ? ownBot(db.own) : BOTS[0]) : botBy(id) ?? BOTS[0]; };
-/** Your own bot below the others, or the invitation to make one. */
+/** Your own bot, or the invitation to make one. While choosing (`now`) a tap selects him, elsewhere it challenges him. */
 function ownRow(now) {
-  const o = db.own && ownBot(db.own), b = o ?? ownBot(newOwn()), on = !!o && o.id === now.id;
-  return `<div class="own"><button data-act="${o ? 'set' : 'make'}" data-k="bot" data-v="${o ? o.id : ''}" ${o ? `aria-pressed="${on}"` : ''}><span class="tile"><img src="img/${b.img}-neutral.png" alt=""></span><span><b>${o ? esc(o.name) : 'Make your own bot'}</b><small>${o ? o.note : 'Set your goals, he plays to them'}</small></span>${o ? '' : icon('next')}</button>${o ? link('Change', 'make', '') : ''}</div>`;
+  const o = db.own && ownBot(db.own), b = o ?? ownBot(newOwn()), on = !!o && o.id === now?.id;
+  return `<div class="own"><button data-act="${!o ? 'make' : now ? 'set' : 'challenge'}" data-k="bot" data-v="${o ? o.id : ''}" ${o && now ? `aria-pressed="${on}"` : ''}><span class="tile"><img src="img/${b.img}-neutral.png" alt=""></span><span><b>${o ? esc(o.name) : 'Make your own bot'}</b><small>${o ? o.note : 'Set your goals, he plays to them'}</small></span>${o ? '' : icon('next')}</button>${o ? link('Change', 'make', '') : ''}</div>`;
 }
 function ownCard() {
   const o = db.own && ownBot(db.own), b = o ?? ownBot(newOwn());
@@ -172,7 +204,7 @@ function build() {
 function setup() {
   const s = db.setup, b = chosen(), other = s.mode === 'bot' ? b.name : db.friend || 'Friend';
   const step = (k, title, note, min, max) => `<div class="step"><span><b class="tick">${title}</b><small class="tick">${note}</small></span><button data-act="step" data-k="${k}" data-v="-2" ${s[k] <= min ? 'disabled' : ''} aria-label="Fewer ${k}">−</button><button data-act="step" data-k="${k}" data-v="2" ${s[k] >= max ? 'disabled' : ''} aria-label="More ${k}">+</button></div>`;
-  return `<div class="page">${bar(back('home'))}
+  return `<div class="page">${bar(back(setupFrom))}
   ${choice('mode', [['bot', 'Bot'], ['friend', 'Friend'], ['practice', 'Practice']], s.mode)}
   ${s.mode === 'bot' ? `<div class="roster">${hero(b)}
   <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}, ${x.avg} average"><span class="tile"><img class="face" src="img/${x.id}-neutral.png" alt=""></span><b>${x.avg}</b></button>`).join('')}</div>${ownRow(b)}</div>` : ''}
@@ -202,7 +234,7 @@ function resultScreen() {
 function openMatch(match) {
   unlock();
   ghost(app);
-  screen = 'match'; app.html = null; app.className = 'match'; lastPlayer = null; ring = '';
+  screen = 'match'; renderNav(); app.html = null; app.className = 'match'; lastPlayer = null; ring = '';
   app.innerHTML = `<header id="top"></header><section id="score"><div id="panels"></div><div id="moment" aria-live="polite"></div></section>
   <section id="dock"><div id="tabs"></div><div id="cam" hidden><video muted playsinline autoplay aria-hidden="true"></video><button class="tap" data-act="board"></button><div id="panel" aria-live="polite"></div></div><div id="pane"></div></section>`;
   session?.stop();
@@ -368,7 +400,7 @@ const openSheet = (cls, html) => { sheet.className = cls; sheet.innerHTML = html
 
 // MARK: Actions
 const ACTIONS = {
-  go: v => { if (screen === 'home' && v === 'player') draft = { ...db.me }; if (v === 'welcome') draft = {}; go(v); },
+  go: v => { if (v === screen && v in TABS) return scrollTo({ top: 0, behavior: 'smooth' }); if (v === 'player' && screen in TABS) draft = { ...db.me }; if (v === 'welcome') draft = {}; go(v); },
   noPhoto: () => { delete draft.photo; refreshPhoto(); },
   photoDone: () => { draft.photo = cropper.result(); sheet.close(); refreshPhoto(); },
   resend: (v, k, ev, b) => busy(b, async () => { await account.resend(mail); b.textContent = 'Code sent again'; }),
@@ -431,7 +463,7 @@ async function pull() {
   db.history = [...known.values()].sort((a, b) => b.at - a.at).slice(0, 200);
   save();
 }
-const sync = () => pull().then(() => { if (screen === 'home') render(); }).catch(e => console.warn('Sync later:', e.message));
+const sync = () => pull().then(() => { if (['home', 'botlist', 'stats'].includes(screen)) render(); }).catch(e => console.warn('Sync later:', e.message));
 function forget() { db.me = db.active = db.own = null; if (isOwn(db.setup.bot)) db.setup.bot = 'otis'; db.history = []; db.friend = ''; draft = {}; mail = ''; save(); go('welcome'); }
 /** After signing in or up: matches of the player on this phone move to the account. */
 async function entered() {
