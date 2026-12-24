@@ -60,7 +60,7 @@ function render() {
   const old = $('.bots [aria-pressed=true]', app)?.dataset.v, first = app.html == null;
   put(app, ({ home, player, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
   const row = $('.bots', app), chosen = $('.bots [aria-pressed=true]', app);
-  if (chosen && (first || old !== chosen.dataset.v)) row.scrollTo({ left: chosen.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2, behavior: first ? 'instant' : glide() });
+  if (chosen && (first || old !== chosen.dataset.v)) row.scrollTo({ left: row.scrollLeft + chosen.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - chosen.offsetWidth) / 2, behavior: first ? 'instant' : glide() });
 }
 
 // MARK: Player, home, setup, result

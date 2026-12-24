@@ -138,3 +138,5 @@ dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border
   :is(.bots .face, .cards button) { animation: edge linear both; animation-timeline: view(inline); } @keyframes edge { 0%, 100% { scale: .82; opacity: .5; } 22%, 78% { scale: 1; opacity: 1; } }
 } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition-property: opacity, color, background-color !important; } dialog, ::backdrop { transition: none !important; } }
+/* On a wide screen the board also falls away at the sides. */
+@media (min-width: 600px) { .play::before { --down: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); --side: linear-gradient(90deg, transparent, #000 22%, #000 88%, transparent); mask: var(--down), var(--side); mask-composite: intersect; -webkit-mask: var(--down), var(--side); -webkit-mask-composite: source-in; mask-composite: intersect; } }
