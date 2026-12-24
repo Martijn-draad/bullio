@@ -172,8 +172,11 @@ export class Match {
 export function statsOf(m, p) {
   const visits = m.legs.flatMap(l => l.visits).filter(v => v.player === p && v.darts.length);
   const points = visits.reduce((t, v) => t + scored(v), 0), darts = visits.reduce((t, v) => t + counted(v), 0);
+  const won = m.legs.filter(l => l.winner === p), mine = l => l.visits.filter(v => v.player === p).reduce((t, v) => t + counted(v), 0), thrown = visits.flatMap(v => v.darts);
   const chances = visits.filter(v => route(v.start, 3, m.settings.out)).length, outs = visits.filter(v => v.out);
   return { points, darts, chances, outs: outs.length, avg: darts ? points * 3 / darts : null,
     bestOut: Math.max(0, ...outs.map(v => v.start)), best: Math.max(0, ...visits.map(scored)),
-    n180: visits.filter(v => scored(v) === 180).length, n100: visits.filter(v => scored(v) >= 100).length };
+    n180: visits.filter(v => scored(v) === 180).length, n100: visits.filter(v => scored(v) >= 100).length,
+    n140: visits.filter(v => scored(v) >= 140).length, legs: won.length, played: m.legs.filter(l => l.winner !== null).length, bestLeg: won.length ? Math.min(...won.map(mine)) : null,
+    doubles: m.settings.out === 'double' ? outs.length : 0, bulls: thrown.filter(d => d.s === 'Bull').length };
 }

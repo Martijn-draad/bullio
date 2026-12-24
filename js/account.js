@@ -90,6 +90,6 @@ export async function syncMatches(history) {
   const t = await token(), fresh = history.filter(m => !m.synced);
   for (let i = 0; i < fresh.length; i += 50)
     await request('POST', 'rest/v1/web_matches?on_conflict=user_id,match_id', { token: t, prefer: 'resolution=merge-duplicates,return=minimal', body: fresh.slice(i, i + 50).map(({ synced, ...m }) => ({ user_id: session.id, match_id: m.id, played_ms: m.at, payload: m })) });
-  const rows = await request('GET', `rest/v1/web_matches?user_id=${mine()}&select=payload&order=played_ms.desc&limit=200`, { token: t });
+  const rows = await request('GET', `rest/v1/web_matches?user_id=${mine()}&select=payload&order=played_ms.desc&limit=1000`, { token: t });
   return rows.map(r => ({ ...r.payload, synced: true }));
 }

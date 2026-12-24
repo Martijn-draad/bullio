@@ -199,3 +199,22 @@ dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border
 .slide input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--at), #ffffff1f var(--at)); } .slide input::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--at), #ffffff1f var(--at)); }
 .slide input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: var(--text); box-shadow: 0 1px 4px #0009; } .slide input::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--text); }
 .secondary:disabled { opacity: .5; } .link.bad { color: var(--danger); }
+/* Profile */
+.letters, .photo { border-radius: 0; box-shadow: none; } .glyph { fill: currentColor; display: block; }
+.ringed { position: relative; display: grid; place-items: center; } .ringed > .face { width: 80%; height: 80%; } .ringed > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.self { display: grid; justify-items: center; gap: 10px; } .self > .face { width: 136px; height: 136px; } .self h2 { font-size: 29px; max-width: 100%; overflow-wrap: anywhere; text-align: center; margin-top: 4px; }
+.badge { display: flex; align-items: center; gap: 6px; color: var(--gold); font-weight: 600; font-size: 15px; } .badge .glyph { width: 17px; height: 17px; }
+.split { width: 100%; display: flex; justify-content: space-between; font-size: 15px; } .split b { font-weight: 600; } .split span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.meter { display: block; width: 100%; height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; } .meter i { display: block; height: 100%; border-radius: inherit; background: var(--accent); } .self .meter { height: 10px; border-radius: 5px; margin-top: 6px; }
+.goal { display: flex; align-items: center; gap: 14px; padding: 13px 0; } .goal + .goal { border-top: 1px solid var(--line); } .goal > .glyph { width: 24px; height: 24px; flex: none; color: var(--muted); }
+.goal > div { flex: 1; min-width: 0; display: grid; gap: 9px; } .goal div > span:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .goal b { font-weight: 500; } .goal small { white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+.goal em { flex: none; width: 62px; text-align: right; font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); } .goal.done > .glyph, .goal.done em { color: var(--accent); } .goal.done b { color: var(--muted); }
+.medals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px 12px; } .medals > * { min-width: 0; display: grid; justify-items: center; align-content: start; gap: 6px; text-align: center; }
+.medals b { font-size: 13px; font-weight: 600; line-height: 1.25; color: var(--muted); } .medals small { font-size: 12px; line-height: 1.3; text-wrap: balance; } .medals .done b { color: var(--text); }
+.disc { position: relative; width: 68px; height: 68px; display: grid; place-items: center; background: var(--raised); color: #9c9f9db3; clip-path: polygon(36.6% 0, 63.4% 0, 86.6% 13.4%, 100% 36.6%, 100% 63.4%, 86.6% 86.6%, 63.4% 100%, 36.6% 100%, 13.4% 86.6%, 0 63.4%, 0 36.6%, 13.4% 13.4%); }
+.disc .glyph { width: 28px; height: 28px; } .disc > svg:not(.glyph) { position: absolute; inset: 0; width: 100%; height: 100%; } .done .disc { background: linear-gradient(#f3d596, var(--gold) 55%, #cfa75f); color: var(--on); }
+.xp dd { color: var(--accent); } .xp dt { color: var(--text); }
+.wear .shown { position: relative; display: grid; place-items: center; width: 84px; height: 84px; } .wear .shown > .face, .wear .disc { width: 76px; height: 76px; } .wear .swatch { background: linear-gradient(#ffffff40, #0000 60%), var(--c); }
+.wear .shown > .glyph { position: absolute; width: 26px; height: 26px; color: var(--text); } .wear :disabled .face, .wear :disabled .disc { opacity: .3; } .wear [aria-pressed=true] b { color: var(--accent); }
+.wear [aria-pressed=true] .shown::after { content: ""; position: absolute; left: 50%; bottom: -3px; width: 22px; height: 3px; margin-left: -11px; border-radius: 2px; background: var(--accent); }
+.page > .secondary + .numbers { margin-top: 18px; } .wear button:enabled .disc:not(.swatch) { color: var(--gold); }

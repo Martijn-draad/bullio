@@ -1,3 +1,4 @@
+import { progress, challengesOf, levelOf } from '../js/progress.js';
 // node test/run.mjs
 import assert from 'node:assert/strict';
 import { Match, statsOf, route, value, isDouble, segmentAt, centerOf, polar } from '../js/core.js';
@@ -8,6 +9,19 @@ import { Scene, rng } from './scene.js';
 let n = 0; const ok = (name, f) => { f(); n++; console.log('ok', name); };
 const set = (o = {}) => ({ start: 501, out: 'double', legs: 1, sets: 1, first: 0, ...o });
 
+ok('level, missions and challenges follow from the matches', () => {
+  assert.deepEqual(challengesOf('2027-02-01').map(c => c.id), ['win-3', 'play-2', 'doubles-3']); // what the iPhone app gives on that day
+  assert.deepEqual([levelOf(149), levelOf(150)].map(l => [l.level, l.into]), [[1, 149], [2, 0]]);
+  const e = new Match({ start: 501, out: 'double', legs: 1, sets: 1 }, [{ name: 'You' }, { name: 'Pip', bot: 'pip' }]), throwAll = t => t.split(' ').forEach(s => e.apply({ s }));
+  throwAll('T20 T20 T20 1 1 1 T20 T20 T20 1 1 1 T20 T19 D12');
+  const m = { id: 'a', at: Date.now(), settings: e.settings, players: e.m.players, winner: e.m.winner, score: [1, 0], stats: [0, 1].map(p => statsOf(e.m, p)) }, p = progress([m]);
+  const done = p.achievements.filter(a => a.done).map(a => a.id);
+  for (const id of ['first-match', 'first-win', 'first-180', 'checkout-100', 'avg-80', 'leg-18']) assert.ok(done.includes(id), id);
+  assert.ok(!done.includes('checkout-170') && !done.includes('all-bots'));
+  assert.equal(p.ledger.find(x => x.id === 'match:a:180').xp, 100); assert.equal(new Set(p.ledger.map(x => x.id)).size, p.ledger.length);
+  assert.ok(p.rewards.find(r => r.key === 'double').open && !p.rewards.find(r => r.key === 'fisher').open);
+  delete m.stats[0].n140; delete m.stats[0].legs; delete m.stats[0].played; delete m.stats[0].bestLeg; assert.ok(progress([m]).level.level > 1); // a match from an older version
+});
 ok('checkouts', () => {
   assert.deepEqual(route(170), ['T20', 'T20', 'Bull']); assert.deepEqual(route(40), ['D20']);
   for (const s of [169, 168, 166, 165, 163, 162, 159, 1]) assert.equal(route(s), null);

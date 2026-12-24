@@ -5,6 +5,7 @@ import { camera } from './camera.js';
 import { Session } from './session.js';
 import { boardSVG, tapped } from './board.js';
 import { LOGO, MARK } from './logo.js';
+import { progress } from './progress.js';
 import * as account from './account.js';
 import { load, Cropper } from './photo.js';
 import { call, setSound, setVolumes, unlock, play } from './sound.js';
@@ -73,12 +74,12 @@ function render() {
   renderNav();
   if (screen === 'match') return renderMatch();
   const first = app.html == null;
-  put(app, ({ home, botlist, stats, player, settings, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
+  put(app, ({ home, botlist, stats, player, look, settings, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
   if (first) rollFilm($('.film', app));
 }
 
 /** The list of bots belongs to Play. */
-const tab = () => screen === 'botlist' ? 'home' : screen in TABS ? screen : null;
+const tab = () => screen === 'botlist' ? 'home' : screen === 'look' ? 'player' : screen in TABS ? screen : null;
 function renderNav() {
   const now = db.me && tab(), on = !!now;
   $('#nav').hidden = !on;
@@ -93,7 +94,7 @@ const back = to => `<button class="iconbtn" data-act="go" data-v="${to}" aria-la
 /** Top of a screen inside the app: the mark sits in the right corner. */
 const bar = (left = '') => `<div class="bar">${left}${MARK}</div>`;
 const field = (name, label, attrs = '') => `<label class="field">${label}<input name="${name}" ${attrs}><em data-for="${name}" role="alert"></em></label>`;
-const form = (name, title, detail, fields, button, extra = '', from = 'welcome') => `<div class="page">${from === 'home' ? bar(`<h1>${title}</h1>`) : `${back(from)}${LOGO}<h1>${title}</h1>`}<p class="soft">${detail}</p>
+const form = (name, title, detail, fields, button, extra = '', from = 'welcome') => `<div class="page">${from === 'player' ? bar(`${back(from)}<h1>${title}</h1>`) : `${back(from)}${LOGO}<h1>${title}</h1>`}<p class="soft">${detail}</p>
   <form data-form="${name}" novalidate>${fields}<p class="problem" role="alert"></p><button class="primary">${button}</button></form>${extra}</div>`;
 const link = (t, act, v) => `<button class="link" data-act="${act}" data-v="${v}">${t}</button>`;
 const EMAIL = () => field('email', 'Email', `type="email" autocomplete="email" autocapitalize="none" inputmode="email" value="${esc(mail)}"`);
@@ -110,10 +111,57 @@ const verify = () => form('verify', 'Check your email', `We sent a code to ${esc
 const signin = () => form('signin', 'Sign in', 'Welcome back to the oche.', EMAIL() + field('password', 'Password', 'type="password" autocomplete="current-password"'), 'Sign in', link('Forgot your password?', 'go', 'forgot'), db.me ? 'settings' : 'welcome');
 const forgot = () => form('forgot', 'Reset password', 'We’ll email you a code to choose a new password.', EMAIL(), 'Send code', '', 'signin');
 const reset = () => form('reset', 'Reset password', `If ${esc(mail)} has an account, a code is on its way. Enter it with your new password.`, CODE + field('password', 'New password', 'type="password" autocomplete="new-password"'), 'Save new password', '', 'forgot');
-function player() {
+const player = () => db.me ? profile() : edit();
+/** Name and photo, of a new player or of yourself. */
+function edit() {
   const s = account.current();
-  return form('player', db.me ? 'Profile' : 'Who is throwing?', s ? esc(s.email) : 'Your player and matches stay on this phone.', photoPick() + field('name', s ? 'Username' : 'Name', `id="name" maxlength="${s ? 16 : 14}" autocomplete="nickname" enterkeyhint="done" value="${esc(draft.name ?? '')}"`), db.me ? 'Save' : 'Start playing',
-    '', db.me ? 'home' : 'welcome');
+  return form('player', db.me ? 'Your look' : 'Who is throwing?', s ? esc(s.email) : 'Your player and matches stay on this phone.', photoPick() + field('name', s ? 'Username' : 'Name', `id="name" maxlength="${s ? 16 : 14}" autocomplete="nickname" enterkeyhint="done" value="${esc(draft.name ?? '')}"`), db.me ? 'Save' : 'Start playing',
+    '', db.me ? 'player' : 'welcome');
+}
+const MEDAL = {
+  flag: 'M5.5 3h2v18h-2zM8.5 4h10.5l-2.4 4 2.4 4H8.5z', trophy: 'M7 3h10v2h3.5v2.5c0 2.5-1.7 4.2-4 4.5-.8 1.6-2 2.6-3.5 2.9V18h3v2.5H8V18h3v-3.1c-1.5-.3-2.7-1.3-3.5-2.9-2.3-.3-4-2-4-4.5V5H7zM5.5 7v.5c0 1.1.5 1.9 1.5 2.3V7zM17 7v2.8c1-.4 1.5-1.2 1.5-2.3V7z',
+  bolt: 'M13.5 2L5 13.5h5.5L9.5 22 19 10h-6z', 'bolt.horizontal': 'M2 14.5L10.5 6l3 5H22l-8.5 7.5-3-5z', flame: 'M12.5 2c.5 3.5 5.5 6 5.5 11.5 0 4.5-2.7 7.5-6 7.5s-6-2.5-6-6.5c0-2.5 1.2-4 2.5-5.5.2 1.5.8 2.3 1.8 2.8C10 8 10.5 4.5 12.5 2z',
+  'checkmark.seal': 'M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zM10.7 16.7L6.5 12.5l1.6-1.6 2.6 2.6 5.2-5.2 1.6 1.6z', star: 'M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.6-5.9-3.3-5.9 3.3 1.3-6.6L2.5 9.5l6.6-.8z',
+  fish: 'M2 12c2.5-4 6-6 9.5-6 3.2 0 5.6 1.6 7 3.6L22 7v10l-3.5-2.6c-1.4 2-3.8 3.6-7 3.6C8 18 4.5 16 2 12zM7 10.7a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z', 'chart.line.uptrend.xyaxis': 'M3 3h2v16h16v2H3zM7 14.5l4-4 3 3 4.5-5.5H16V6h6v6h-2V9.5l-5.8 6.8-3.2-3.2L8.4 16z',
+  crown: 'M3 18.5L2 7l5.5 4L12 4l4.5 7L22 7l-1 11.5z', hare: 'M3 5l8.5 7L3 19zM12 5l8.5 7-8.5 7z', timer: 'M10 1.5h4v2h-1v1.6a8.5 8.5 0 1 1-2 0V3.5h-1zM11 8v6h5v-2h-3V8z',
+  'person.3': 'M12 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM5 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM19 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6.5 19c0-3.5 2.3-6 5.5-6s5.5 2.5 5.5 6zM1 18c0-2.8 1.5-5 4-5 .6 0 1.2.1 1.7.4C5.5 14.6 5 16.2 5 18zM23 18c0-2.8-1.5-5-4-5-.6 0-1.2.1-1.7.4 1.2 1.2 1.7 2.8 1.7 4.6z',
+  target: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 5a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z', check: 'M9.5 18.5L3.5 12.5l2-2 4 4 9-9 2 2z', play: 'M7 4v16l13-8z', lock: 'M7 10V8a5 5 0 0 1 10 0v2h1.5v11h-13V10zM9.2 10h5.6V8a2.8 2.8 0 0 0-5.6 0z',
+};
+const SAME = { 'flag.checkered': 'flag', scope: 'target', 'circle.circle': 'target', 'figure.play': 'play' };
+const medal = name => { const k = name.replace('.fill', ''); return `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${MEDAL[SAME[k] ?? k] ?? MEDAL.star}"/></svg>`; };
+const num = n => n.toLocaleString('en-GB'), meter = f => `<span class="meter" aria-hidden="true"><i style="width:${Math.min(1, f) * 100}%"></i></span>`;
+/** A twelve sided line, this far from the edge. */
+const gon = (inset, rest) => `<path pathLength="12" d="M${Array.from({ length: 12 }, (_, i) => { const a = (i * 30 - 15) * Math.PI / 180, r = (50 - inset) / Math.cos(Math.PI / 12); return `${(50 + r * Math.sin(a)).toFixed(2)} ${(50 - r * Math.cos(a)).toFixed(2)}`; }).join('L')}z" fill="none" ${rest}/>`;
+const RING = {
+  wire: gon(1.75, 'stroke="var(--muted)" stroke-width="3.5"'), segments: gon(2.5, 'stroke="var(--accent)" stroke-width="5" stroke-dasharray=".5 .5"'),
+  double: gon(1.5, 'stroke="var(--accent)" stroke-width="3"') + gon(6.75, 'stroke="var(--text)" stroke-width="2.5"'),
+  maximum: gon(2.5, 'stroke="var(--gold)" stroke-width="5"') + gon(2.5, 'stroke="var(--danger)" stroke-width="5" stroke-dasharray="1 2"'),
+};
+const THEME = { lime: '#bdf23a', ice: '#7fe3ff', ember: '#ffa463', violet: '#c9b0ff', gold: '#f6c64f' };
+/** You, with the ring you wear. */
+const myself = (frame = db.look?.frame) => RING[frame] ? `<span class="face ringed">${portrait(db.me.name, db.me.photo)}<svg viewBox="0 0 100 100" aria-hidden="true">${RING[frame]}</svg></span>` : portrait(db.me.name, db.me.photo);
+const dress = () => { const c = db.look?.theme; if (c && c !== 'lime' && THEME[c]) document.documentElement.style.setProperty('--accent', THEME[c]); else document.documentElement.style.removeProperty('--accent'); };
+dress();
+const goalRow = g => `<div class="goal${g.done ? ' done' : ''}">${medal(g.done ? 'check' : g.icon)}<div><span><b>${g.title}</b><small>${g.done ? 'Done' : `${num(Math.min(g.value, g.target))} of ${num(g.target)}`}</small></span>${g.done ? '' : meter(g.value / g.target)}</div><em>+${g.xp} XP</em></div>`;
+/** Port of ProfileView. */
+function profile() {
+  const p = progress(db.history), me = totals(), h = db.history, badge = p.rewards.find(r => r.kind === 'badge' && r.key !== 'none' && r.key === db.look?.badge);
+  return `<div class="page">${bar('<h1>Profile</h1>')}
+  <div class="self">${myself()}<h2>${esc(db.me.name)}</h2>${badge ? `<p class="badge">${medal('star')}${badge.name}</p>` : ''}${meter(p.level.into / p.level.needed)}<p class="split"><b>Level ${p.level.level}</b><span>${num(p.level.into)} of ${num(p.level.needed)} XP</span></p></div>
+  <button class="secondary" data-act="go" data-v="look">Change your look</button>
+  <div class="numbers">${[[h.length, 'Matches'], [h.filter(m => m.players[1] && m.winner === 0).length, 'Wins'], [one(me.avg), 'Average']].map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>
+  <h2>Today’s challenges</h2><div>${p.daily.map(goalRow).join('')}</div>
+  <h2>Missions</h2><div>${p.missions.map(goalRow).join('')}</div>
+  <div class="head"><h2>Achievements</h2><small>${p.achievements.filter(a => a.done).length} of ${p.achievements.length}</small></div>
+  <div class="medals">${p.achievements.map(a => `<div class="${a.done ? 'done' : ''}"><span class="disc">${medal(a.icon)}${!a.done && a.value > 0 ? `<svg viewBox="0 0 100 100" aria-hidden="true">${gon(3, `stroke="var(--gold)" stroke-width="4" stroke-dasharray="${(12 * Math.min(1, a.value / a.target)).toFixed(2)} 12"`)}</svg>` : ''}</span><b>${a.title}</b><small>${a.detail}</small></div>`).join('')}</div>
+  <h2>XP history</h2>${p.ledger.length ? `<dl class="facts xp">${p.ledger.slice(-8).reverse().map(x => `<div><dt>${esc(x.note)}</dt><dd>+${x.xp} XP</dd></div>`).join('')}</dl>` : '<p class="soft">Finish a match to earn your first points.</p>'}</div>`;
+}
+/** Everything that can be unlocked and worn, below your name and photo. */
+function look() {
+  const p = progress(db.history), now = { frame: 'none', theme: 'lime', badge: 'none', ...db.look };
+  const show = r => r.kind === 'frame' ? myself(r.key) : r.kind === 'theme' ? `<span class="disc swatch" style="--c:${THEME[r.key]}"></span>` : `<span class="disc">${medal(r.key === 'none' ? 'target' : 'star')}</span>`;
+  const row = (kind, title) => `<h2>${title}</h2><div class="medals wear">${p.rewards.filter(r => r.kind === kind).map(r => `<button data-act="wear" data-k="${kind}" data-v="${r.key}" aria-pressed="${now[kind] === r.key}" ${r.open ? '' : 'disabled'}><span class="shown">${show(r)}${r.open ? '' : medal('lock')}</span><b>${r.name}</b>${r.open ? '' : `<small>${r.need}</small>`}</button>`).join('')}</div>`;
+  return edit().replace(/<\/div>$/, `${row('frame', 'Ring')}${row('theme', 'Theme')}${row('badge', 'Badge')}</div>`);
 }
 
 // Behind Play three darts make 180, over and over. The film starts and ends in the dark, so it loops unseen.
@@ -135,7 +183,7 @@ const botCard = b => `<button data-act="challenge" data-v="${b.id}">${stand(b, '
 function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
-  <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
+  <button class="me" data-act="go" data-v="player" aria-label="Your profile">${myself()}<b>${esc(db.me.name)}</b>${MARK}</button>
   <button class="play" data-act="go" data-v="setup">${film && db.prefs.film ? '<video class="film" src="img/board-hero.mp4?4" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   ${section('Challenge a bot', 'All bots', 'botlist')}
@@ -258,7 +306,7 @@ function openMatch(match) {
   session = new Session(match, {
     render: () => screen === 'match' && renderMatch(), input: () => db.input, prefs: () => db.prefs,
     save: () => { db.active = session.e.finished ? db.active : session.e.m; save(); },
-    finish: () => { result = session.summary(); db.history.unshift(result); db.history.length = Math.min(db.history.length, 200); db.active = null; save(); sync(); if (result.winner === 0 && result.players[1]) play('win'); go('result'); },
+    finish: () => { result = session.summary(); db.history.unshift(result); db.history.length = Math.min(db.history.length, 1000); db.active = null; save(); sync(); if (result.winner === 0 && result.players[1]) play('win'); go('result'); },
   });
   camera.onchange = () => { if (session) renderMatch(); renderAim(); };
   if (db.input === 'camera') camera.start();
@@ -416,7 +464,7 @@ const openSheet = (cls, html) => { sheet.className = cls; sheet.innerHTML = html
 
 // MARK: Actions
 const ACTIONS = {
-  go: v => { if (v === screen && v in TABS) return scrollTo({ top: 0, behavior: 'smooth' }); if (v === 'player' && tab()) draft = { ...db.me }; if (v === 'welcome') draft = {}; go(v); },
+  go: v => { if (v === screen && v in TABS) return scrollTo({ top: 0, behavior: 'smooth' }); if (v === 'look' || v === 'player' && tab()) draft = { ...db.me }; if (v === 'welcome') draft = {}; go(v); },
   noPhoto: () => { delete draft.photo; refreshPhoto(); },
   photoDone: () => { draft.photo = cropper.result(); sheet.close(); refreshPhoto(); },
   resend: (v, k, ev, b) => busy(b, async () => { await account.resend(mail); b.textContent = 'Code sent again'; }),
@@ -424,6 +472,7 @@ const ACTIONS = {
     try { await pull(); } catch (e) { if (e.kind !== 'expired') throw e; }
     await account.signOut(); forget();
   }),
+  wear: (v, k) => { db.look = { ...db.look, [k]: v }; save(); dress(); render(); },
   askDelete: () => openSheet('ask', '<h2>Delete your account?</h2><p>This removes your account, photo and all matches, everywhere. It can’t be undone.</p><p class="problem" role="alert"></p><button class="primary" data-act="close">Keep my account</button><button class="secondary bad" data-act="deleteAccount">Delete account</button>'),
   deleteAccount: (v, k, ev, b) => busy(b, async () => { await account.deleteAccount(); sheet.close(); forget(); }),
   challenge: v => { db.setup.mode = 'bot'; db.setup.bot = v; save(); go('setup'); },
@@ -480,11 +529,11 @@ async function pull() {
   if (!account.current()) return;
   const known = new Map(db.history.map(m => [m.id, m]));
   for (const m of await account.syncMatches(db.history)) known.set(m.id, m);
-  db.history = [...known.values()].sort((a, b) => b.at - a.at).slice(0, 200);
+  db.history = [...known.values()].sort((a, b) => b.at - a.at).slice(0, 1000);
   save();
 }
-const sync = () => pull().then(() => { if (['home', 'botlist', 'stats'].includes(screen)) render(); }).catch(e => console.warn('Sync later:', e.message));
-function forget() { db.me = db.active = db.goal = null; if (isOwn(db.setup.bot)) db.setup.bot = 'otis'; db.history = []; db.friend = ''; draft = {}; mail = ''; save(); go('welcome'); }
+const sync = () => pull().then(() => { if (['home', 'botlist', 'stats', 'player'].includes(screen)) render(); }).catch(e => console.warn('Sync later:', e.message));
+function forget() { db.look = null; dress(); db.me = db.active = db.goal = null; if (isOwn(db.setup.bot)) db.setup.bot = 'otis'; db.history = []; db.friend = ''; draft = {}; mail = ''; save(); go('welcome'); }
 /** After signing in or up: matches of the player on this phone move to the account. */
 async function entered() {
   const p = await account.fetchProfile().catch(() => null), photo = draft.photo ?? p?.photo ?? db.me?.photo;
@@ -497,7 +546,8 @@ const FORMS = {
   async player(f) {
     const name = f.name.trim(), online = !!account.current();
     if (online && (name !== db.me.name || draft.photo !== db.me.photo)) await account.saveProfile({ username: name, photo: draft.photo ?? null });
-    db.me = { name, ...(draft.photo && { photo: draft.photo }) }; save(); go('home');
+    const known = !!db.me;
+    db.me = { name, ...(draft.photo && { photo: draft.photo }) }; save(); go(known ? 'player' : 'home');
   },
   async register(f) { mail = f.email; draft.name = f.username; if (await account.signUp(f.username, f.email, f.password)) await entered(); else go('verify'); },
   async verify(f) { await account.verifySignUp(mail, f.code); await entered(); },
