@@ -120,7 +120,7 @@ dialog.aim { background: var(--bg); box-shadow: none; height: 100dvh; max-height
 :root {
   --room: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cg fill='%23fff'%3E%3Cpath d='M0 0H46L24 38z' fill-opacity='.019'/%3E%3Cpath d='M46 0H100L73 30z' fill-opacity='.041'/%3E%3Cpath d='M46 0L73 30L24 38z' fill-opacity='.03'/%3E%3Cpath d='M24 38L73 30L60 72z' fill-opacity='.014'/%3E%3C/g%3E%3Cg fill='%23000'%3E%3Cpath d='M0 0L24 38L0 62z' fill-opacity='.066'/%3E%3Cpath d='M100 0V58L73 30z' fill-opacity='.055'/%3E%3Cpath d='M100 58L73 30L60 72z' fill-opacity='.121'/%3E%3Cpath d='M0 62L24 38L60 72L30 100H0z' fill-opacity='.11'/%3E%3Cpath d='M30 100L60 72L100 58V100z' fill-opacity='.165'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
 }
-.bots.cards button, .bots.cards button::before, .panel, .picture, .roster, .tile, .tile::before {
+.bots.cards button, .bots.cards button::before, .panel, .picture, .roster, .roster::before, .tile, .tile::before {
   border-radius: 0; clip-path: polygon(0 var(--c), calc(var(--c) * var(--k)) calc(var(--c) * var(--k)), var(--c) 0, calc(100% - var(--c)) 0, calc(100% - var(--c) * var(--k)) calc(var(--c) * var(--k)), 100% var(--c), 100% calc(100% - var(--c)), calc(100% - var(--c) * var(--k)) calc(100% - var(--c) * var(--k)), calc(100% - var(--c)) 100%, var(--c) 100%, calc(var(--c) * var(--k)) calc(100% - var(--c) * var(--k)), 0 calc(100% - var(--c))); --c: 22px; --k: .3; }
 .panel { --c: 28px; }
 .panel.active { background: var(--room), radial-gradient(120% 90% at 30% 0, #2b3035, #17191c 75%); box-shadow: none; }
@@ -129,15 +129,16 @@ dialog.aim { background: var(--bg); box-shadow: none; height: 100dvh; max-height
 .letters, .photo, dialog canvas { border-radius: 0; clip-path: polygon(36.6% 0, 63.4% 0, 86.6% 13.4%, 100% 36.6%, 100% 63.4%, 86.6% 86.6%, 63.4% 100%, 36.6% 100%, 13.4% 86.6%, 0 63.4%, 0 36.6%, 13.4% 13.4%); box-shadow: none; }
 .letters { background: linear-gradient(#444a51, #25292d); }
 dialog { border-radius: 0; clip-path: polygon(0 30px, 9px 9px, 30px 0, calc(100% - 30px) 0, calc(100% - 9px) 9px, 100% 30px, 100% 100%, 0 100%); } dialog.aim { clip-path: none; }
-/* Choosing a bot: the chosen one talks to you, the others stand in one block below. */
+/* Choosing a bot, all in one card: the chosen one stands on the edge and talks to you, the others are below. */
 .tile { --c: 16px; position: relative; display: block; flex: none; aspect-ratio: 1; background: linear-gradient(#4b5157, #22252a 60%); transition: background-color .2s; } .tile::before { content: ""; position: absolute; inset: 1px; --c: 15.5px; background: radial-gradient(75% 65% at 50% 38%, #59606799, #59606700), linear-gradient(#2a2e33, #15171a 85%); }
 .tile img { position: absolute; left: 4%; bottom: 0; width: 92%; height: auto; }
-.hero { display: flex; align-items: center; gap: 18px; margin-top: 8px; } .hero .tile { width: 124px; --c: 20px; } .hero .tile::before { --c: 19.5px; } .hero img { animation: rise .42s var(--out); } @keyframes rise { from { translate: 0 14px; } }
-.hero q { position: relative; flex: 1; min-width: 0; quotes: none; background: var(--text); color: var(--bg); border-radius: 18px; padding: 16px 18px; font-size: 17px; font-weight: 500; line-height: 1.3; align-items: center; }
-.hero q::before { content: ""; position: absolute; right: calc(100% - 1px); top: 50%; translate: 0 -50%; border: solid transparent; border-width: 9px 12px 9px 0; border-right-color: var(--text); }
-.named { display: flex; align-items: baseline; gap: 10px; min-width: 0; } .named h1 { font-size: 24px; white-space: nowrap; }
-.roster { background: var(--surface); padding: 16px 14px 14px; margin: 4px 0 10px; } .roster > div:first-child { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
-.bots.small { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 10px; margin: 0; padding: 0; overflow: visible; } .bots.small b { display: block; margin-top: 6px; color: var(--muted); font-weight: 600; transition: color .2s; } .bots.small .face { height: auto; width: 92%; margin: 0; }
+.hero { position: relative; display: flex; align-items: flex-end; gap: 6px; padding: 14px 16px 0 6px; border-bottom: 1px solid #ffffff1a; }
+.hero img { flex: none; width: 45%; max-width: 176px; height: auto; aspect-ratio: 1; display: block; animation: rise .42s var(--out); } @keyframes rise { from { translate: 0 14px; } }
+.hero > div { flex: 1; min-width: 0; align-self: center; padding: 2px 0 14px; } .hero h1 { font-size: 24px; white-space: nowrap; margin: 14px 0 3px; }
+.hero q { text-wrap: balance; position: relative; quotes: none; background: #41474d; border-radius: 16px; padding: 12px 14px; font-size: 15px; font-weight: 500; line-height: 1.3; align-items: center; }
+.hero q::before { content: ""; position: absolute; right: calc(100% - 1px); top: 50%; translate: 0 -50%; border: solid transparent; border-width: 8px 11px 8px 0; border-right-color: #41474d; }
+.roster { position: relative; margin: 8px 0 10px; background: linear-gradient(#4b5157, #22252a 40%); } .roster::before { content: ""; position: absolute; inset: 1px; background: radial-gradient(240px 190px at 24% 80px, #596067b0, #59606700), linear-gradient(#2a2e33, #17191c 240px, #131517); }
+.bots.small { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 10px; position: relative; margin: 0; padding: 16px 14px 14px; overflow: visible; } .bots.small b { display: block; margin-top: 6px; color: var(--muted); font-weight: 600; transition: color .2s; } .bots.small .face { height: auto; width: 92%; margin: 0; }
 .bots.small [aria-pressed=true] .tile { background: var(--accent); } .bots.small [aria-pressed=true] .tile::before { inset: 2.5px; --c: 15px; } .bots.small [aria-pressed=true] b { color: var(--accent); }
 
 @media (max-height: 700px) {
