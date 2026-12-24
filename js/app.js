@@ -131,7 +131,7 @@ function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
   <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
-  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?3" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
+  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?4" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   ${section('Challenge a bot', 'All bots', 'botlist')}
   <div class="bots cards">${[...BOTS, coach()].map(botCard).join('')}</div>
