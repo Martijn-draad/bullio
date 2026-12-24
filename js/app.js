@@ -34,16 +34,8 @@ const ICON = {
 };
 const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const face = key => `<img class="face" src="img/${key}.png" alt="">`;
-/** A bot in front of a dartboard in his own colour. Same drawing as BotStand.swift. */
-const halo = (() => {
-  const at = (r, deg) => `${(50 + 47 * r * Math.cos(deg * Math.PI / 180)).toFixed(2)} ${(53 + 47 * r * Math.sin(deg * Math.PI / 180)).toFixed(2)}`;
-  const dark = [[0, .56], [.56, .65], [.65, .91], [.91, 1]].flatMap(([a, b], band) => [...Array(20).keys()].filter(i => (i + band) % 2 === 0).map(i => {
-    const s = i * 18 - 99, e = s + 18;
-    return `M${at(b, s)}A${47 * b} ${47 * b} 0 0 1 ${at(b, e)}L${at(a, e)}${a ? `A${47 * a} ${47 * a} 0 0 0 ${at(a, s)}` : ''}Z`;
-  })).join('');
-  return `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="53" r="47" fill="currentColor"/><path d="${dark}" fill="#000" fill-opacity=".24"/></svg>`;
-})();
-const stand = (b, mood) => `<span class="stand" style="color:${b.tint}">${halo}<img data-key="${b.id}" src="img/${b.id}-${mood}.png" alt=""></span>`;
+/** A bot on a plain field of his own colour. Same as BotStand.swift. */
+const stand = (b, mood) => `<span class="stand" style="background:${b.tint}"><img data-key="${b.id}" src="img/${b.id}-${mood}.png" alt=""></span>`;
 /** Someone's photo, or the first letters of their name. */
 const portrait = (name, photo) => photo ? `<img class="face photo" src="${esc(photo)}" alt="">` : `<span class="face letters" aria-hidden="true"><svg viewBox="0 0 100 100"><text x="50" y="68">${esc(initials(name))}</text></svg></span>`;
 /** The chosen bot's text in the space of the longest one, so the card keeps its height. */
