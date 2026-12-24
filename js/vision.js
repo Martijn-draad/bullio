@@ -248,8 +248,15 @@ function numberScores(P, m) {
   return best;
 }
 const turned = (m, beds) => { const a = beds * Math.PI / 10, c = Math.cos(a), s = Math.sin(a); return mul(m, [c, s, 0, -s, c, 0, 0, 0, 1]); };
-/** The colours repeat every two beds. The numbers tell where the 20 is; without readable numbers it is the one nearest the top. */
-function upright(P, m) {
+/** Where the 20 is in the picture, seen from the bull. */
+const twentyOf = h => { const a = apply(h, 0, 0), b = apply(h, 0, 170); return Math.atan2(b[0] - a[0], a[1] - b[1]); };
+/** The colours repeat every two beds. The numbers tell where the 20 is; without readable numbers it is the one nearest the top.
+    A known direction, from the player or from a moment ago, always wins. */
+function upright(P, m, known) {
+  if (known != null) {
+    const off = h => { const d = twentyOf(h) - known; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); };
+    return Array.from({ length: 10 }, (_, i) => turned(m, i * 2)).reduce((a, b) => off(b) < off(a) ? b : a);
+  }
   const n = numberScores(P, m), o = apply(m, 0, 0); let best = null;
   const list = [];
   for (let t = 0; t < 20; t += 2) {
@@ -294,7 +301,7 @@ function boxMean(o, w, h, r) {
 const sharpen = (f, h) => refine(planes(f, 1080), h, 160, edgeScore, 2560)[1];
 export const FOUND = .5;
 /** Finds a standard board by its red and green rings, in any light and turned any way. */
-export function detectBoard(f) {
+export function detectBoard(f, twenty = null) {
   if (Math.min(f.width, f.height) < 80) return null;
   const P = planes(f), { o, w, h } = P, small = Math.min(w, h), mask = new Uint8Array(w * h), tried = [];
   let best = null;
@@ -321,10 +328,13 @@ export function detectBoard(f) {
   }
   if (!best || best[0] < FOUND) return null;
   // Last touch at full detail, where a millimetre counts.
-  return { h: upright(P, sharpen(f, best[1])), w: f.width, height: f.height, quality: best[0], manual: false };
+  const m = sharpen(f, best[1]);
+  return { h: upright(P, m, twenty), w: f.width, height: f.height, quality: patternScore(P, m), manual: false };
 }
-/** Improves a hand-placed calibration, but only when the rings clearly agree. */
+/** Improves a hand-placed calibration, but only when the rings clearly agree. Rough placing is enough. */
 export function refineManual(c, f) {
+  const own = detectBoard(f, twentyOf(c.h));
+  if (own) { const p = apply(own.h, 0, 0), q = apply(c.h, 0, 0), e = apply(own.h, 170, 0); if (Math.hypot(p[0] - q[0], p[1] - q[1]) < Math.hypot(p[0] - e[0], p[1] - e[1]) * .5) return own; }
   const [score, h] = refine(planes(f), c.h, 20);
   return { ...c, h: score > .45 ? sharpen(f, h) : c.h, quality: Math.max(0, score) };
 }
@@ -350,6 +360,21 @@ function rectifier(c) {
     }
     return out;
   };
+}
+
+/** Lays a new picture exactly over an earlier flattened view, so only real changes differ afterwards. */
+function register(f, h, view) {
+  const pts = [], px = f.px, light = k => .299 * px[k] + .587 * px[k + 1] + .114 * px[k + 2];
+  for (let y = 3; y < N - 3; y += 6) for (let x = 3; x < N - 3; x += 6) { const b = toBoard(x, y); if (Math.hypot(b.x, b.y) < 176) pts.push([b.x, b.y, view[y * N + x]]); }
+  const look = (m, p) => {
+    const q = apply(m, p[0], p[1]), x = q[0] - .5, y = q[1] - .5;
+    if (!(x >= 0 && y >= 0 && x < f.width - 2 && y < f.height - 2)) return NaN;
+    const a = x | 0, b = y | 0, u = x - a, v = y - b, i = (b * f.width + a) * 4, j = i + f.width * 4;
+    return (light(i) * (1 - u) + light(i + 4) * u) * (1 - v) + (light(j) * (1 - u) + light(j + 4) * u) * v;
+  };
+  const all = pts.map(p => look(h, p) / Math.max(8, p[2])).filter(v => v === v).sort((a, b) => a - b), gain = all[all.length >> 1] || 1;
+  const measure = (_, m) => { let s = 0, n = 0; for (const p of pts) { const v = look(m, p); if (v === v) { s += Math.min(30, Math.abs(v - p[2] * gain)); n++; } } return n ? -s / n : -99; };
+  return refine(null, h, 160, measure, 2560)[1];
 }
 
 // MARK: Darts
@@ -477,31 +502,51 @@ function readDart(pixels, diff, threshold, clutter, c) {
   return reading(p, shape);
 }
 
+/** From another place the thin wires never look exactly the same. Softened, an unchanged board does. */
+const looksSame = (a, b, c) => boardChange(boxMean(a, N, N, 3), boxMean(b, N, N, 3), c).t === 'none';
+
 /** Turns camera frames into events. Knows nothing about the match. */
 export class Pipeline {
-  constructor() { this.forget(); }
+  constructor() { this.anew(); }
+  /** The player pointed out the 20, this many beds clockwise from where we thought. */
+  turn(beds) { if (!this.cal) return null; const h = turned(this.cal.h, beds); this.twenty = twentyOf(h); this.use({ ...this.cal, h, cam: undefined }); return this.cal; }
+  /** Forgets everything, also what the player pointed out. */
+  anew() { this.twenty = null; this.forget(); }
   use(c) { this.cal = c; this.rectify = rectifier(c); this.restart(); }
   /** Compares from the current board on. The board must be empty; it is 'settling' until that picture is taken. */
-  restart() { this.empty = this.reference = this.previous = this.ignoring = null; this.still = this.blocked = this.since = this.darts = 0; this.status = 'settling'; }
+  restart() { this.empty = this.reference = this.previous = this.ignoring = null; this.still = this.blocked = this.since = this.darts = 0; this.shaken = this.fresh = this.shifted = false; this.status = 'settling'; }
   retry() { this.ignoring = null; this.still = 0; }
   forget() { this.cal = this.rectify = null; this.restart(); this.status = 'searching'; }
 
   process(f) {
     const c = this.cal;
     if (!c || c.w !== f.width || c.height !== f.height) {
-      const found = detectBoard(f);
+      const found = detectBoard(f, this.twenty);
       if (!found) { this.status = 'searching'; return []; }
       this.use(found);
       return [{ t: 'found', cal: found }];
     }
+    // Until the first empty picture is taken the phone may still be moving into place.
+    if (!this.reference) { const e = this.follow(f); if (e) return e; }
     const view = this.rectify(f), last = this.previous;
     this.previous = view;
     if (!last) return [];
-    if (moved(last, view)) { this.still = 0; this.status = this.reference ? 'moving' : 'settling'; return []; }
+    if (moved(last, view)) { this.still = 0; this.shaken = true; this.status = this.reference ? 'moving' : 'settling'; return []; }
     if (++this.still < 3) return [];
     if (!this.reference) { this.reference = this.empty = view; this.status = 'ready'; return []; }
-    if (this.ignoring && boardChange(this.ignoring, view, c).t === 'none') { this.status = 'ready'; return []; }
+    if (!this.fresh && this.ignoring && boardChange(this.ignoring, view, c).t === 'none') { this.status = 'ready'; return []; }
+    // Everything looks a little different from the new place, so go on from this picture.
+    if (this.fresh) {
+      this.fresh = false; this.status = 'ready';
+      const known = this.darts > 0;
+      if (known ? this.removed(view) : looksSame(this.empty, view, c)) return known ? this.clear(view) : (this.empty = this.reference = view, this.shifted = false, []);
+      this.reference = view;
+      if (known) return [];
+      this.darts = 1; // a dart landed while the picture shifted: ask for it
+      return [{ t: 'unreadable' }];
+    }
     const change = boardChange(this.reference, view, c);
+    if (this.shaken && change.t !== 'none') { this.shaken = false; const e = this.follow(f); if (e) return e; }
     if (change.t !== 'none' && this.removed(view)) return this.clear(view);
     if (change.t !== 'obstructed') { this.blocked = 0; this.status = 'ready'; }
     switch (change.t) {
@@ -515,9 +560,27 @@ export class Pipeline {
     if (c.manual || boardQuality(c, f) > .4) return this.clear(view);
     return this.lose();
   }
-  removed(view) { return (this.darts > 0 || this.ignoring) && this.empty && boardChange(this.empty, view, this.cal).t === 'none'; }
-  clear(view) { this.empty = this.reference = view; this.ignoring = null; this.darts = this.blocked = 0; this.status = 'ready'; return [{ t: 'removed' }]; }
-  lose() { this.forget(); this.status = 'lost'; return [{ t: 'lost' }]; }
+  /** Finds the board again when the phone or the board shifted. What was seen before stays valid, as it is kept in board millimetres. */
+  follow(f) {
+    const c = this.cal;
+    if (c.quality < FOUND) return null; // placed by hand on a board we can't recognise
+    const q = boardQuality(c, f);
+    if (q > c.quality * .8) return null;
+    const d = detectBoard(f, twentyOf(c.h));
+    if (d && d.quality > Math.max(q + .1, c.quality * .75)) {
+      if (this.reference) { d.h = register(f, d.h, this.empty); this.fresh = this.shifted = true; }
+      this.cal = d; this.rectify = rectifier(d); this.previous = this.ignoring = null; this.still = this.blocked = 0;
+      return [{ t: 'found', cal: d }];
+    }
+    return this.reference || q > c.quality * .5 ? null : this.lose('searching');
+  }
+  removed(view) {
+    if (!(this.darts > 0 || this.ignoring) || !this.empty) return false;
+    if (boardChange(this.empty, view, this.cal).t === 'none') return true;
+    return this.shifted && looksSame(this.empty, view, this.cal);
+  }
+  clear(view) { this.empty = this.reference = view; this.ignoring = null; this.shifted = false; this.darts = this.blocked = 0; this.status = 'ready'; return [{ t: 'removed' }]; }
+  lose(status = 'lost') { this.forget(); this.status = status; return [{ t: 'lost' }]; }
   /** Follows slow light changes. */
   blend(view) {
     const r = this.reference.slice();
@@ -526,8 +589,10 @@ export class Pipeline {
     if (!this.darts) this.empty = r;
   }
   check(f) {
-    if (++this.since < 50 || this.cal.manual || this.darts) return [];
+    if (++this.since < 50 || this.cal.quality < FOUND) return [];
     this.since = 0;
+    const e = this.follow(f);
+    if (e || this.darts) return e ?? [];
     return boardQuality(this.cal, f) < this.cal.quality * .5 ? this.lose() : [];
   }
 }

@@ -47,5 +47,23 @@ ok('light change and hand are not darts', () => {
   assert.equal(Array.from({ length: 6 }, () => p.process(f)).flat().length, 0); assert.equal(p.status, 'moving');
   s.light = .85; assert(!feed(p, s, 8).some(e => e.t === 'dart'));
 });
+ok('follows the phone until it stands still', () => {
+  const p = new Pipeline(); let s;
+  for (const x of [0, 150, 300, 450, 600]) { s = new Scene({ cam: [x, -200, 1250] }); p.process(s.render()); }
+  feed(p, s, 6); assert.equal(p.status, 'ready');
+  s.darts.push({ tip: centerOf('T19') }); assert.deepEqual(feed(p, s).map(e => e.d?.s), ['T19']);
+});
+ok('a bumped phone keeps the score going', () => {
+  const p = new Pipeline(), a = new Scene({ cam: [550, -200, 1250] }); feed(p, a);
+  a.darts.push({ tip: centerOf('20') }); assert.deepEqual(feed(p, a).map(e => e.d?.s), ['20']);
+  const b = new Scene({ cam: [500, -170, 1230], roll: 2, darts: a.darts }), moved = feed(p, b, 10); assert(moved.some(e => e.t === 'found')); assert(!moved.some(e => e.t === 'dart'), JSON.stringify(moved.map(e => e.d?.s ?? e.t)));
+  b.darts.push({ tip: centerOf('T18') }); assert.deepEqual(feed(p, b).map(e => e.d?.s), ['T18']);
+  b.darts = []; assert.deepEqual(feed(p, b).map(e => e.t), ['removed']);
+  const c = new Scene({ cam: [440, -130, 1210], darts: [{ tip: centerOf('5') }] }); assert.deepEqual(feed(p, c, 10).map(e => e.d?.s ?? e.t), ['found', 'unreadable']);
+});
+ok('the player can point out the 20', () => {
+  const p = new Pipeline(), s = new Scene(); feed(p, s); p.turn(4); feed(p, s);
+  s.darts.push({ tip: centerOf('13') }); assert.deepEqual(feed(p, s).map(e => e.d?.s), ['20']);
+});
 
 console.log(`${n} tests passed`);

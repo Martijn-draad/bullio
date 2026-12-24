@@ -54,7 +54,9 @@ export const camera = {
   /** Compares from the current board on. The board must be empty. */
   restart() { this.send('restart'); },
   retry() { this.send('retry'); },
-  searchAgain() { this.cal = null; this.status = 'searching'; this.send('forget'); this.onchange(); },
+  searchAgain() { this.cal = null; this.status = 'searching'; this.send('anew'); this.onchange(); },
+  /** The player tapped the real 20, this many beds clockwise from the found one. */
+  turn(beds) { worker.postMessage({ t: 'turn', beds }); },
   useHandles(points) { worker.postMessage({ t: 'handles', points, width: this.size.w, height: this.size.h }); },
 };
 

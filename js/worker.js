@@ -13,5 +13,8 @@ onmessage = ({ data: m }) => {
     if (latest && latest.width === m.width && latest.height === m.height) c = refineManual(c, latest);
     pipe.use(c);
     postMessage({ t: 'cal', cal: c });
-  } else pipe[m.t]?.(); // restart, retry, forget
+  } else if (m.t === 'turn') {
+    const c = pipe.turn(m.beds);
+    if (c) postMessage({ t: 'cal', cal: c });
+  } else pipe[m.t]?.(); // restart, retry, anew
 };

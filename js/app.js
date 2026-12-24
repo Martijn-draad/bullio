@@ -1,6 +1,6 @@
 import { Match, value, spoken, left, sum, complete, scored, statsOf, legsToWin, segmentAt, centerOf, polar, R } from './core.js';
 import { BOTS, STYLE, botBy } from './bots.js';
-import { HANDLES, apply, fromHandles } from './vision.js';
+import { HANDLES, apply, fromHandles, inverse } from './vision.js';
 import { camera } from './camera.js';
 import { Session } from './session.js';
 import { boardSVG, tapped } from './board.js';
@@ -246,7 +246,7 @@ function cameraPanel() {
   if (q?.t === 'missing') return note(q.n === 1 ? '1 dart missing' : `${q.n} darts missing`, 'Tap where it landed.') + btn(q.n === 1 ? 'It missed' : 'They missed', 'misses') + undo;
   if (q?.t === 'pull') return note('Pull your darts', 'Next up when the board is empty.') + btn('It’s empty', 'empty') + undo;
   switch (camera.status) {
-    case 'searching': return note('Finding your board', 'Show all of it, with the 20 on top.') + view + hand;
+    case 'searching': return note('Finding your board', 'Show all of it. From the side is fine.') + view + hand;
     case 'lost': return note('Board lost', 'Point the phone at the empty board again.') + view + hand;
     case 'settling': return note('Keep it still', 'Looking at the empty board.') + view;
     case 'moving': return note('Hold on', 'Waiting for a clear view.') + view + undo;
@@ -265,7 +265,8 @@ function drawRings(svg, cal) {
   for (const r of [R.outer, R.t0, R.t1, R.d0, R.d1]) { for (let a = 0; a < 360; a += 6) d += (a ? 'L' : 'M') + at(r, a); d += 'Z'; }
   for (let i = 0; i < 20; i++) d += `M${at(R.outer, i * 18 + 9)}L${at(R.d1, i * 18 + 9)}`;
   const k = w / 20;
-  put(svg, `<path d="${d}"/>` + (handles && svg.closest('#sheet') ? handles.map((p, i) => `<g data-h="${i}"><circle cx="${p.x}" cy="${p.y}" r="${k * 1.6}" class="grip"/><circle cx="${p.x}" cy="${p.y}" r="${k * .6}"/><text x="${p.x}" y="${p.y - k * 1.8}" font-size="${k * 1.4}">${['20', '6', '3', '11'][i]}</text></g>`).join('') : ''));
+  const aim = svg.closest('#sheet'), top = at(199, 0).split(' ');
+  put(svg, `<path d="${d}"/>` + (!aim ? '' : !handles ? `<text x="${top[0]}" y="${top[1]}" dy=".35em" font-size="${k * 1.5}">20</text>` : handles ? handles.map((p, i) => `<g data-h="${i}"><circle cx="${p.x}" cy="${p.y}" r="${k * 1.6}" class="grip"/><circle cx="${p.x}" cy="${p.y}" r="${k * .6}"/><text x="${p.x}" y="${p.y - k * 1.8}" font-size="${k * 1.4}">${['20', '6', '3', '11'][i]}</text></g>`).join('') : ''));
 }
 function openAim() {
   handles = null;
@@ -279,11 +280,18 @@ function renderAim() {
   if (!sheet.open || sheet.className !== 'aim') return;
   const video = $('video', sheet), found = !!camera.cal;
   if (video.srcObject !== camera.stream) { video.srcObject = camera.stream; video.play().catch(() => {}); }
-  put($('#aimhead'), `<div><h2>${handles ? 'Drag the four dots' : found ? 'Board found' : 'Looking for your board'}</h2><p>${handles ? 'Place each dot on the outer wire of the double ring, at the middle of its number.' : found ? 'The lines should lie on the wires. Remove all darts before you start.' : 'Show the whole board with the 20 at the top.'}</p></div><button class="iconbtn" data-act="close" aria-label="Close">${icon('x')}</button>`);
+  put($('#aimhead'), `<div><h2>${handles ? 'Drag the four dots' : found ? 'Board found' : 'Looking for your board'}</h2><p>${handles ? 'Place each dot on the outer wire of the double ring, at the middle of its number.' : found ? 'Is the 20 somewhere else? Tap it. Remove all darts before you start.' : 'Show the whole board, the numbers too. From the side is fine.'}</p></div><button class="iconbtn" data-act="close" aria-label="Close">${icon('x')}</button>`);
   put($('#aimfoot'), handles ? '<button class="secondary" data-act="handCancel">Cancel</button><button class="primary" data-act="handUse">Use this</button>'
-    : '<button class="secondary" data-act="hand">Align by hand</button>' + (found ? '<button class="primary" data-act="close">Looks good</button>' : '<button class="secondary" data-act="search">Search again</button>'));
+    : found ? '<button class="secondary" data-act="search">Search again</button><button class="primary" data-act="close">Looks good</button>' : '<button class="secondary" data-act="hand">Align by hand</button>');
   drawRings($('.rings', sheet), handles ? fromHandles(handles, camera.size.w, camera.size.h) ?? camera.cal : camera.cal);
 }
+/** A tap on the real 20 turns the board. The colours leave ten possible places. */
+sheet.addEventListener('click', e => {
+  if (handles || !camera.cal || !e.target.closest('.picture')) return;
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform($('.rings', sheet).getScreenCTM().inverse()), b = apply(inverse(camera.cal.h), p.x, p.y);
+  const beds = Math.round(Math.atan2(b[0], b[1]) / (Math.PI / 5)) * 2, r = Math.hypot(b[0], b[1]);
+  if (beds && r > 90 && r < 260) camera.turn((beds + 20) % 20);
+});
 sheet.addEventListener('pointerdown', e => { const g = e.target.closest('[data-h]'); if (g && handles) { dragging = +g.dataset.h; sheet.setPointerCapture(e.pointerId); } });
 sheet.addEventListener('pointermove', e => {
   if (dragging === null || !handles) return;

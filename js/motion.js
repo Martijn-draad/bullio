@@ -32,6 +32,8 @@ function children(from, to, fresh) {
 /** Only touches what changed. Blocks of a page that get a new place slide there; new ones fade in. */
 export function put(el, html) {
   if (el.html === html) return;
+  // Drawings need the browser's own parser: a template would turn their lines into invisible HTML.
+  if (el instanceof SVGElement) { el.html = html; el.innerHTML = html; return; }
   const first = el.html == null, next = document.createElement('template');
   el.html = html; next.innerHTML = html;
   if (first) return el.replaceChildren(next.content);
