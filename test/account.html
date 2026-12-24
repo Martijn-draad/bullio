@@ -1,0 +1,50 @@
+<!DOCTYPE html><meta charset="utf-8"><title>BULLIO account test</title><style>body{margin:0;background:#444;color:#fff;font:14px system-ui}iframe{border:0;float:left;margin-right:16px}</style>
+<iframe id="a" width="393" height="759"></iframe><pre id="out">Start test/mock-backend.mjs first, then open this page on 127.0.0.1.</pre>
+<script type="module">
+// Walks through every account screen against the mock backend. Password managers are kept
+// out by rewriting the fields in this test only. Add ?stop=n to pause after step n.
+const F = document.querySelector('#a'), out = document.querySelector('#out'), stop = +(new URLSearchParams(location.search).get('stop') ?? 99);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const ID = Date.now().toString(36).slice(-6);
+let W, D, n = 0; const errs = [];
+const log = t => { out.textContent += '\n' + ++n + ' ' + t; if (n >= stop) throw 'paused'; };
+async function open() {
+  F.src = '../index.html?' + Math.random(); await new Promise(r => F.onload = r); W = F.contentWindow; D = W.document;
+  W.addEventListener('error', e => errs.push(e.message)); W.addEventListener('unhandledrejection', e => errs.push(String(e.reason)));
+  const quiet = () => D.querySelectorAll('input:not([type=file],[type=range])').forEach(i => { i.type = 'text'; i.autocomplete = 'off'; });
+  new W.MutationObserver(quiet).observe(D.body, { childList: true, subtree: true });
+  await wait(900);
+}
+const $ = s => { const e = D.querySelector(s); if (!e) throw new Error('missing ' + s); return e; };
+const tap = async s => { for (let i = 0; i < 30 && !D.querySelector(s); i++) await wait(100); $(s).click(); await wait(150); };
+const fill = (k, v) => { const e = $(`[name=${k}]`); e.value = v; e.dispatchEvent(new W.Event('input', { bubbles: true })); };
+const send = async () => { $('form .primary').click(); await wait(900); };
+const text = s => $(s).innerText.replace(/\n+/g, ' / ');
+async function pic() {
+  const c = D.createElement('canvas'), x = c.getContext('2d'); c.width = 600; c.height = 900;
+  for (const [f, s] of [['#7bb', () => x.fillRect(0, 0, 600, 900)], ['#345', () => x.fillRect(120, 500, 360, 400)], ['#eb9', () => { x.beginPath(); x.arc(300, 330, 150, 0, 7); x.fill(); }]]) { x.fillStyle = f; s(); }
+  const b = await new Promise(r => c.toBlob(r, 'image/jpeg')), t = new W.DataTransfer(); t.items.add(new W.File([b], 'a.jpg', { type: 'image/jpeg' }));
+  $('#photo').files = t.files; $('#photo').dispatchEvent(new W.Event('change', { bubbles: true })); for (let i = 0; i < 40 && !D.querySelector('dialog canvas'); i++) await wait(100);
+}
+try {
+  localStorage.clear(); localStorage.setItem('bullio-backend', 'http://127.0.0.1:8820'); await open();
+  log(text('#app'));
+  await tap('[data-v=register]'); await send(); log('checks: ' + [...D.querySelectorAll('.field em')].map(e => e.textContent).join(' '));
+  await pic(); log('photo sheet');
+  await tap('[data-act=photoDone]'); fill('username', 'Robin_' + ID); fill('email', ID + '@example.com'); fill('password', 'testpass99'); log('form filled, photo ' + !!D.querySelector('.pick img'));
+  await send(); log(text('h1')); fill('code', '111'); await send(); log(text('.problem'));
+  fill('code', '123456'); await send(); log('in: ' + text('.me') + ', photo ' + !!D.querySelector('.me img'));
+  const d = JSON.parse(localStorage.bullio);
+  d.history = [{ id: 'x1', at: Date.now(), settings: { start: 501 }, players: [{ name: 'Robin_' + ID }, { name: 'Slick', bot: 'minx' }], winner: 0, score: [2, 1], stats: [{ avg: 50, points: 500, darts: 30, outs: 2, chances: 5, n180: 0 }, { avg: 40 }] }];
+  localStorage.bullio = JSON.stringify(d); await open(); log('synced ' + JSON.parse(localStorage.bullio).history[0].synced);
+  await tap('.me'); log(text('#app'));
+  await tap('[data-act=signOut]'); await wait(600); log('out: ' + D.querySelector('#app').className + ', matches on phone ' + JSON.parse(localStorage.bullio).history.length);
+  await tap('[data-v=signin]'); fill('email', ID + '@example.com'); fill('password', 'wrongpass'); await send(); log(text('.problem'));
+  fill('password', 'testpass99'); await send(); await wait(400); log('back in: ' + text('.me') + ', photo ' + !!D.querySelector('.me img') + ', matches ' + D.querySelectorAll('div.row').length);
+  await tap('.me'); await tap('[data-act=askDelete]'); await tap('[data-act=deleteAccount]'); await wait(500); log('deleted: ' + D.querySelector('#app').className);
+  localStorage.clear(); await open(); log(text('#app')); await tap('[data-v=player]'); fill('name', 'Jan de Boer'); log('letters ' + $('.pick text').textContent); await send();
+  await tap('[data-act=challenge][data-v=pip]'); await tap('[data-k=input][data-v=pad]'); await tap('[data-act=start]'); await wait(500); log('match with ' + text('.panel'));
+} catch (e) { out.textContent += e === 'paused' ? '\npaused' : '\nFAILED ' + e; }
+out.textContent += '\nerrors: ' + JSON.stringify(errs); document.title = 'done';
+fetch('http://127.0.0.1:8820/log', { method: 'POST', body: JSON.stringify({ text: out.textContent }) });
+</script>

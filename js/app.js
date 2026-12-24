@@ -4,19 +4,21 @@ import { HANDLES, apply, fromHandles } from './vision.js';
 import { camera } from './camera.js';
 import { Session } from './session.js';
 import { boardSVG, tapped } from './board.js';
+import * as account from './account.js';
+import { load, Cropper } from './photo.js';
 import { setSound, unlock, play } from './sound.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const app = $('#app'), sheet = $('#sheet');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const one = n => n == null ? '–' : n.toFixed(1);
-const AVATARS = ['bear', 'rabbit', 'dog', 'penguin', 'koala', 'frog', 'panda', 'tiger', 'wolf', 'lion', 'dragon'];
 
 // MARK: Storage. Everything stays on this phone.
 const KEY = 'bullio';
 const db = Object.assign({ me: null, friend: '', history: [], active: null, input: 'camera', sound: true, setup: { mode: 'bot', bot: 'otis', start: 501, out: 'double', legs: 3, sets: 1, first: 0 } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { console.warn('Could not save', e); } };
 setSound(db.sound);
+for (const m of db.history) m.id ??= 'web-' + m.at; // matches from before accounts
 // A bot can get a new name in an update; saved matches follow.
 for (const m of [db.active, ...db.history]) for (const p of m?.players ?? []) if (p.bot) p.name = botBy(p.bot)?.name ?? p.name;
 
@@ -29,7 +31,13 @@ const ICON = {
   board: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>', back: '<path d="M15 5l-7 7 7 7"/>', again: '<path d="M19 12a7 7 0 11-2.5-5.4M17 2v5h-5"/>',
 };
 const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
-const face = (key, cls = '') => `<img class="face ${cls}" src="img/${key}.png" alt="">`;
+const face = key => `<img class="face" src="img/${key}.png" alt="">`;
+/** Someone's photo, or the first letters of their name. */
+const portrait = (name, photo) => photo ? `<img class="face photo" src="${esc(photo)}" alt="">` : `<span class="face letters" aria-hidden="true"><svg viewBox="0 0 100 100"><text x="50" y="68">${esc(initials(name))}</text></svg></span>`;
+const initials = n => { const w = n.trim().split(/[\s_]+/).filter(Boolean).map(x => [...x]); return (w.length > 1 ? w[0][0] + w.at(-1)[0] : (w[0] ?? ['?']).slice(0, 2).join('')).toUpperCase(); };
+/** The first player is always the owner of this phone. */
+const faceOf = (p, i) => p.bot ? face(p.bot) : portrait(p.name, i === 0 ? db.me?.photo : null);
+const LOGO = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42.5" fill="none" stroke="var(--accent)" stroke-width="15" pathLength="100" stroke-dasharray="86 14" transform="rotate(-20 50 50)"/><circle cx="50" cy="50" r="17" fill="var(--accent)"/></svg>';
 const choice = (name, options, now) => `<div class="choice" role="group">${options.map(([v, t]) => `<button data-act="set" data-k="${name}" data-v="${v}" aria-pressed="${String(v) === String(now)}">${esc(t)}</button>`).join('')}</div>`;
 /** Only touches the page when something changed, so taps and video are never interrupted. */
 const put = (el, html) => { if (el.html !== html) { el.html = html; el.innerHTML = html; } };
@@ -41,27 +49,46 @@ function go(name) {
   render(); scrollTo(0, 0);
 }
 function render() {
-  if (!db.me) screen = app.className = 'player';
+  if (!db.me && !GUEST.includes(screen)) screen = app.className = 'welcome';
   if (screen === 'match') return renderMatch();
   const old = $('.bots', app)?.scrollLeft;
-  put(app, ({ home, player, setup, result: resultScreen })[screen]());
+  put(app, ({ home, player, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
   const row = $('.bots', app), chosen = $('.bots [aria-pressed=true]', app);
   if (row) row.scrollLeft = old || (chosen ? chosen.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2 : 0);
 }
 
 // MARK: Player, home, setup, result
-let draft = { name: db.me?.name ?? '', avatar: db.me?.avatar ?? 'bear' };
-const player = () => `<div class="page">
-  <h1 class="brand">BULLIO</h1>
-  <h2>Who is throwing?</h2>
-  <label class="field">Name<input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" value="${esc(draft.name)}"></label>
-  <div class="avatars">${AVATARS.map(a => `<button data-act="avatar" data-v="${a}" aria-pressed="${a === draft.avatar}" aria-label="${a}">${face(a)}</button>`).join('')}</div>
-  <button class="primary" data-act="saveMe">${db.me ? 'Save' : 'Let’s play'}</button></div>`;
+const GUEST = ['welcome', 'player', 'register', 'verify', 'signin', 'forgot', 'reset'];
+let draft = { ...db.me }, mail = '';
+const back = to => `<button class="iconbtn" data-act="go" data-v="${to}" aria-label="Back">${icon('back')}</button>`;
+const field = (name, label, attrs = '') => `<label class="field">${label}<input name="${name}" ${attrs}><em data-for="${name}" role="alert"></em></label>`;
+const form = (name, title, detail, fields, button, extra = '', from = 'welcome') => `<div class="page">${back(from)}<h1>${title}</h1><p class="soft">${detail}</p>
+  <form data-form="${name}" novalidate>${fields}<p class="problem" role="alert"></p><button class="primary">${button}</button></form>${extra}</div>`;
+const link = (t, act, v) => `<button class="link" data-act="${act}" data-v="${v}">${t}</button>`;
+const EMAIL = () => field('email', 'Email', `type="email" autocomplete="email" autocapitalize="none" inputmode="email" value="${esc(mail)}"`);
+const CODE = field('code', 'Code', 'inputmode="numeric" autocomplete="one-time-code" maxlength="10"');
+const welcome = () => `<div class="page hello"><div class="logo">${LOGO}<strong>BULLIO</strong></div>
+  <div class="crew" aria-hidden="true">${['rascal-smug', 'hoot-smug', 'minx-smug', 'pip-happy', 'moe-smug'].map(k => `<img src="img/${k}.png" alt="">`).join('')}</div>
+  <h1>Your board.<br>Your rivals.</h1><p class="soft">Play 501 against eight characters or a friend. Point your phone at the board and let it keep score.</p>
+  ${account.hasBackend ? `<button class="primary" data-act="go" data-v="register">Create account</button><button class="secondary" data-act="go" data-v="signin">Sign in</button>${link('Play without an account', 'go', 'player')}`
+    : '<button class="primary" data-act="go" data-v="player">Create your player</button><p class="soft fine">Your player and matches stay on this phone.</p>'}</div>`;
+const photoPick = () => `<div class="pick">${portrait(draft.name || '?', draft.photo)}<label class="secondary filebtn">${draft.photo ? 'Change photo' : 'Add a photo'}<input type="file" accept="image/*" id="photo"></label>${draft.photo ? link('Remove photo', 'noPhoto', '') : ''}</div>`;
+const register = () => form('register', 'Create account', 'Your matches follow you to every device.', photoPick() +
+  field('username', 'Username', `autocomplete="username" autocapitalize="none" maxlength="16" value="${esc(draft.name ?? '')}"`) + EMAIL() + field('password', 'Password', 'type="password" autocomplete="new-password"'), 'Create account', link('I already have an account', 'go', 'signin'), db.me ? 'player' : 'welcome');
+const verify = () => form('verify', 'Check your email', `We sent a code to ${esc(mail)}.`, CODE, 'Verify email', link('Send a new code', 'resend', ''), 'register');
+const signin = () => form('signin', 'Sign in', 'Welcome back to the oche.', EMAIL() + field('password', 'Password', 'type="password" autocomplete="current-password"'), 'Sign in', link('Forgot your password?', 'go', 'forgot'), db.me ? 'player' : 'welcome');
+const forgot = () => form('forgot', 'Reset password', 'We’ll email you a code to choose a new password.', EMAIL(), 'Send code', '', 'signin');
+const reset = () => form('reset', 'Reset password', `If ${esc(mail)} has an account, a code is on its way. Enter it with your new password.`, CODE + field('password', 'New password', 'type="password" autocomplete="new-password"'), 'Save new password', '', 'forgot');
+function player() {
+  const s = account.current();
+  return form('player', db.me ? 'Your player' : 'Who is throwing?', s ? esc(s.email) : 'Your player and matches stay on this phone.', photoPick() + field('name', s ? 'Username' : 'Name', `id="name" maxlength="${s ? 16 : 14}" autocomplete="nickname" enterkeyhint="done" value="${esc(draft.name ?? '')}"`), db.me ? 'Save' : 'Start playing',
+    !db.me || !account.hasBackend ? '' : s ? `<button class="secondary" data-act="signOut">Sign out</button>${link('Delete account', 'askDelete', '')}` : `<h2>Take your matches with you</h2><p class="soft">With an account they follow you to every device.</p><button class="secondary" data-act="go" data-v="register">Create account</button>${link('Sign in', 'go', 'signin')}`, db.me ? 'home' : 'welcome');
+}
 
 function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
-  <button class="me" data-act="go" data-v="player" aria-label="Change player">${face(db.me.avatar)}<b>${esc(db.me.name)}</b></button>
+  <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b></button>
   <button class="play" data-act="go" data-v="setup"><strong>Play</strong><span>501 against bots or friends</span>${boardSVG()}</button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   <h2>Challenge a bot</h2>
@@ -70,7 +97,7 @@ function home() {
   ${h.length ? `<div class="numbers">${[[one(me.avg), 'Average'], [me.chances ? Math.round(me.outs / me.chances * 100) + '%' : '–', 'Checkout'], [me.n180, '180s']].map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>` : '<p class="soft">Play a match and your average, checkouts and 180s appear here.</p>'}
   ${h.length ? `<h2>Recent matches</h2>${h.slice(0, 8).map(m => {
     const o = m.players[1], won = m.winner === 0;
-    return `<div class="row">${face(o ? o.bot ?? o.avatar : m.players[0].avatar)}<span><b>${esc(o?.name ?? 'Practice')}</b><small>${m.settings.start}, ${new Date(m.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small></span><span class="end"><strong class="${won ? 'won' : ''}">${o ? m.score.join('–') : one(m.stats[0].avg)}</strong><small>${o ? `${won ? 'Won' : 'Lost'}, avg ${one(m.stats[0].avg)}` : 'average'}</small></span></div>`;
+    return `<div class="row">${o ? faceOf(o, 1) : faceOf(m.players[0], 0)}<span><b>${esc(o?.name ?? 'Practice')}</b><small>${m.settings.start}, ${new Date(m.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small></span><span class="end"><strong class="${won ? 'won' : ''}">${o ? m.score.join('–') : one(m.stats[0].avg)}</strong><small>${o ? `${won ? 'Won' : 'Lost'}, avg ${one(m.stats[0].avg)}` : 'average'}</small></span></div>`;
   }).join('')}` : ''}</div>`;
 }
 function totals() {
@@ -117,7 +144,7 @@ function openMatch(match) {
   session = new Session(match, {
     render: () => screen === 'match' && renderMatch(), input: () => db.input,
     save: () => { db.active = session.e.finished ? db.active : session.e.m; save(); },
-    finish: () => { result = session.summary(); db.history.unshift(result); db.history.length = Math.min(db.history.length, 200); db.active = null; save(); if (result.winner === 0 && result.players[1]) play('win'); go('result'); },
+    finish: () => { result = session.summary(); db.history.unshift(result); db.history.length = Math.min(db.history.length, 200); db.active = null; save(); sync(); if (result.winner === 0 && result.players[1]) play('win'); go('result'); },
   });
   camera.onchange = () => { if (session) renderMatch(); renderAim(); };
   if (db.input === 'camera') camera.start();
@@ -125,9 +152,9 @@ function openMatch(match) {
   session.begin();
 }
 function startMatch() {
-  const s = db.setup, players = [{ name: db.me.name, avatar: db.me.avatar }];
+  const s = db.setup, players = [{ name: db.me.name }];
   if (s.mode === 'bot') players.push({ name: botBy(s.bot).name, bot: s.bot });
-  if (s.mode === 'friend') players.push({ name: db.friend || 'Friend', avatar: db.me.avatar === 'rabbit' ? 'bear' : 'rabbit' });
+  if (s.mode === 'friend') players.push({ name: db.friend || 'Friend' });
   const { start, out, legs, sets, first } = s, solo = s.mode === 'practice';
   openMatch(new Match({ start, out, legs: solo ? 1 : legs, sets: solo ? 1 : sets, first }, players));
 }
@@ -151,7 +178,7 @@ function panel(i) {
       return `<button data-act="fix" data-v="${k}" class="${d ? 'thrown' : ''}" ${d && !session.botTurn && !e.finished ? '' : 'disabled'} aria-pressed="${session.correcting === k}" aria-label="${d ? `Dart ${k + 1}, ${spoken(d.s)}. Tap to correct.` : hint ? 'Aim at ' + spoken(hint) : `Dart ${k + 1} not thrown`}">${d?.s ?? (hint || '')}</button>`;
     }).join('')}<output>${v.darts.length ? sum(v) : ''}</output></div>`;
   }
-  return `<div class="panel ${active ? 'active' : ''}"><div class="who">${face(p.bot ?? p.avatar)}<b>${esc(p.name)}</b><em class="mini">${e.remaining(i)}</em>${solo ? '' : `${e.settings.sets > 1 ? `<span>Sets <strong>${e.setsWon(i)}</strong></span>` : ''}<span>Legs <strong>${e.legsWon(i)}</strong></span>`}</div>
+  return `<div class="panel ${active ? 'active' : ''}"><div class="who">${faceOf(p, i)}<b>${esc(p.name)}</b><em class="mini">${e.remaining(i)}</em>${solo ? '' : `${e.settings.sets > 1 ? `<span>Sets <strong>${e.setsWon(i)}</strong></span>` : ''}<span>Legs <strong>${e.legsWon(i)}</strong></span>`}</div>
   <div class="mid"><strong class="left">${e.remaining(i)}</strong><div class="side"><strong>${one(st.avg)}</strong><small>average</small>${active ? recent.map(v => `<i>${v.bust ? 'Bust' : scored(v)}</i>`).join('') : recent[0] ? `<small><b>${recent[0].bust ? 'Bust' : 'Last ' + scored(recent[0])}</b></small>` : ''}</div></div>${darts}</div>`;
 }
 function renderDock() {
@@ -244,9 +271,16 @@ const openSheet = (cls, html) => { sheet.className = cls; sheet.innerHTML = html
 
 // MARK: Actions
 const ACTIONS = {
-  go: v => { if (v === 'player') draft = { ...db.me }; go(v); },
-  avatar: v => { draft.avatar = v; render(); },
-  saveMe: () => { const name = draft.name.trim(); if (!name) return $('#name').focus(); db.me = { name, avatar: draft.avatar }; save(); go('home'); },
+  go: v => { if (screen === 'home' && v === 'player') draft = { ...db.me }; if (v === 'welcome') draft = {}; go(v); },
+  noPhoto: () => { delete draft.photo; refreshPhoto(); },
+  photoDone: () => { draft.photo = cropper.result(); sheet.close(); refreshPhoto(); },
+  resend: (v, k, ev, b) => busy(b, async () => { await account.resend(mail); b.textContent = 'Code sent again'; }),
+  signOut: (v, k, ev, b) => busy(b, async () => {
+    try { await pull(); } catch (e) { if (e.kind !== 'expired') throw e; }
+    await account.signOut(); forget();
+  }),
+  askDelete: () => openSheet('ask', '<h2>Delete your account?</h2><p>This removes your account, photo and all matches, everywhere. It can’t be undone.</p><p class="problem" role="alert"></p><button class="primary" data-act="close">Keep my account</button><button class="secondary bad" data-act="deleteAccount">Delete account</button>'),
+  deleteAccount: (v, k, ev, b) => busy(b, async () => { await account.deleteAccount(); sheet.close(); forget(); }),
   challenge: v => { db.setup.mode = 'bot'; db.setup.bot = v; save(); go('setup'); },
   set: (v, k) => { if (k === 'input') db.input = v; else db.setup[k] = /^\d+$/.test(v) ? +v : v; save(); render(); },
   step: (v, k) => { db.setup[k] += +v; save(); render(); },
@@ -279,6 +313,79 @@ const ACTIONS = {
   handCancel: () => { handles = null; renderAim(); },
   handUse: () => { camera.useHandles(handles); handles = null; renderAim(); },
 };
+// MARK: Accounts and photos
+let cropper = null;
+/** Only the photo changes, so what someone typed in the form stays. */
+const refreshPhoto = () => { const el = $('.pick', app); if (el) el.outerHTML = photoPick(); };
+const showProblem = (el, text) => { const p = $('.problem', el.closest('form, dialog, .page')); if (p) p.textContent = text; };
+/** Runs one request at a time and shows its error next to the button. */
+async function busy(button, work) {
+  if (button.disabled) return;
+  button.disabled = true; showProblem(button, '');
+  try { await work(); } catch (e) { if (!e.kind) console.error(e); showProblem(button, e.kind ? e.message : 'Something went wrong. Try again.'); }
+  button.disabled = false;
+}
+/** Sends new matches and gets those from other devices. */
+async function pull() {
+  if (!account.current()) return;
+  const known = new Map(db.history.map(m => [m.id, m]));
+  for (const m of await account.syncMatches(db.history)) known.set(m.id, m);
+  db.history = [...known.values()].sort((a, b) => b.at - a.at).slice(0, 200);
+  save();
+}
+const sync = () => pull().then(() => { if (screen === 'home') render(); }).catch(e => console.warn('Sync later:', e.message));
+function forget() { db.me = db.active = null; db.history = []; db.friend = ''; draft = {}; mail = ''; save(); go('welcome'); }
+/** After signing in or up: matches of the player on this phone move to the account. */
+async function entered() {
+  const p = await account.fetchProfile().catch(() => null), photo = draft.photo ?? p?.photo ?? db.me?.photo;
+  db.me = { name: p?.username ?? account.current().username ?? draft.name ?? 'Player', ...(photo && { photo }) };
+  if (photo && photo !== p?.photo) account.saveProfile({ photo }).catch(e => console.warn('Photo not saved online:', e.message));
+  for (const m of db.history) delete m.synced;
+  save(); go('home'); sync();
+}
+const FORMS = {
+  async player(f) {
+    const name = f.name.trim(), online = !!account.current();
+    if (online && (name !== db.me.name || draft.photo !== db.me.photo)) await account.saveProfile({ username: name, photo: draft.photo ?? null });
+    db.me = { name, ...(draft.photo && { photo: draft.photo }) }; save(); go('home');
+  },
+  async register(f) { mail = f.email; draft.name = f.username; if (await account.signUp(f.username, f.email, f.password)) await entered(); else go('verify'); },
+  async verify(f) { await account.verifySignUp(mail, f.code); await entered(); },
+  async signin(f) {
+    mail = f.email;
+    try { await account.signIn(f.email, f.password); } catch (e) { if (e.kind !== 'unverified') throw e; await account.resend(mail).catch(() => {}); return go('verify'); }
+    draft = {}; await entered();
+  },
+  async forgot(f) { mail = f.email; await account.forgot(mail); go('reset'); },
+  async reset(f) { await account.reset(mail, f.code, f.password); draft = {}; await entered(); },
+};
+document.addEventListener('submit', ev => {
+  const el = ev.target, name = el.dataset.form;
+  if (!name) return;
+  ev.preventDefault();
+  const f = {}; let first = null;
+  for (const i of el.querySelectorAll('input[name]')) {
+    f[i.name] = i.type === 'password' ? i.value : i.value.trim();
+    const check = i.name === 'name' ? (account.current() ? account.problems.username : v => v ? '' : 'Enter your name.') : name === 'signin' && i.name === 'password' ? v => v ? '' : 'Enter your password.' : account.problems[i.name];
+    const text = check(f[i.name]);
+    $(`[data-for="${i.name}"]`, el).textContent = text; i.setAttribute('aria-invalid', !!text);
+    if (text) first ??= i;
+  }
+  if (first) return first.focus();
+  busy($('.primary', el), () => FORMS[name](f));
+});
+document.addEventListener('change', async ev => {
+  const file = ev.target.id === 'photo' && ev.target.files[0];
+  if (!file) return;
+  const input = ev.target;
+  try {
+    const img = await load(file);
+    openSheet('crop', '<h2>Place your photo</h2><p>Drag to move, pinch or slide to zoom.</p><canvas></canvas><input type="range" aria-label="Zoom"><button class="primary" data-act="photoDone">Use photo</button><button class="secondary" data-act="close">Cancel</button>');
+    cropper = new Cropper($('canvas', sheet), img, $('input', sheet));
+  } catch (e) { showProblem(input, e.message); }
+  input.value = '';
+});
+
 const drawEnter = () => openSheet('enter', `<h2>Where did it land?</h2>${pad(false)}<button class="secondary" data-act="close">Cancel</button>`);
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]');
@@ -286,8 +393,9 @@ document.addEventListener('click', ev => {
   if (screen === 'match') unlock();
   ACTIONS[b.dataset.act](b.dataset.v, b.dataset.k, ev, b);
 });
-document.addEventListener('input', e => { if (e.target.id === 'name') draft.name = e.target.value; if (e.target.id === 'friend') { db.friend = e.target.value.trim(); save(); } });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.target.blur(); if (e.target.id === 'name') ACTIONS.saveMe(); } });
+document.addEventListener('input', e => { if (e.target.getAttribute('aria-invalid') === 'true') { e.target.removeAttribute('aria-invalid'); $('em', e.target.closest('.field')).textContent = ''; } if (e.target.name === 'name' || e.target.name === 'username') { draft.name = e.target.value; if (!draft.photo) refreshLetters(); } if (e.target.name === 'email') mail = e.target.value.trim(); if (e.target.id === 'friend') { db.friend = e.target.value.trim(); save(); } });
+const refreshLetters = () => { const t = $('.pick text', app); if (t) t.textContent = initials(draft.name || '?'); };
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'friend') e.target.blur(); });
 
 // MARK: Phone. It is a scoreboard, so it must not fall asleep between visits.
 let lock = null, wantsLock = false;
@@ -302,3 +410,4 @@ navigator.serviceWorker?.register('sw.js').catch(() => {});
 // Development only: ?sim replaces the camera with a rendered board. Throw with sim.dart('T20'), sim.clear().
 if (new URLSearchParams(location.search).has('sim')) await import('../test/sim.js').then(m => m.install(camera));
 go('home');
+if (db.me) sync();

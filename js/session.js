@@ -162,7 +162,7 @@ export class Session {
 
   summary() {
     const m = this.e.m, sets = m.settings.sets > 1, tally = p => sets ? this.e.setsWon(p) : m.legs.filter(l => l.winner === p).length;
-    return { at: m.end, settings: m.settings, players: m.players, winner: m.winner, score: m.players.map((_, p) => tally(p)), stats: m.players.map((_, p) => statsOf(m, p)) };
+    return { id: m.id ?? 'web-' + m.end, at: m.end, settings: m.settings, players: m.players, winner: m.winner, score: m.players.map((_, p) => tally(p)), stats: m.players.map((_, p) => statsOf(m, p)) };
   }
 }
 export { complete, legsToWin };

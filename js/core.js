@@ -86,7 +86,7 @@ export class Match {
   /** settings: {start, out:'double'|'single', legs, sets, first:0|1|'random'} */
   constructor(settings, players) {
     const first = players.length === 1 ? 0 : settings.first === 'random' ? +(Math.random() < .5) : settings.first ?? 0;
-    this.m = { settings, players, first, at: Date.now(), legs: [], winner: null };
+    this.m = { id: globalThis.crypto.randomUUID(), settings, players, first, at: Date.now(), legs: [], winner: null };
     this.m.legs.push(this.newLeg(0, 0, first));
   }
   static from(m) { const o = Object.create(Match.prototype); o.m = m; return o; }
