@@ -79,7 +79,7 @@ const EMAIL = () => field('email', 'Email', `type="email" autocomplete="email" a
 const CODE = field('code', 'Code', 'inputmode="numeric" autocomplete="one-time-code" maxlength="10"');
 const welcome = () => `<div class="page hello">${LOGO}
   <div class="crew" aria-hidden="true">${['rascal-smug', 'hoot-smug', 'minx-smug', 'pip-happy', 'moe-smug'].map(k => `<img src="img/${k}.png" alt="">`).join('')}</div>
-  <h1>Your board.<br>Your rivals.</h1><p class="soft">Play 501 against eight characters or a friend. Point your phone at the board and let it keep score.</p>
+  <h1 class="slant">Your board.<br>Your rivals.</h1><p class="soft">Play 501 against eight characters or a friend. Point your phone at the board and let it keep score.</p>
   ${account.hasBackend ? `<button class="primary" data-act="go" data-v="register">Create account</button><button class="secondary" data-act="go" data-v="signin">Sign in</button>${link('Play without an account', 'go', 'player')}`
     : '<button class="primary" data-act="go" data-v="player">Create your player</button><p class="soft fine">Your player and matches stay on this phone.</p>'}</div>`;
 const photoPick = () => `<div class="pick">${portrait(draft.name || '?', draft.photo)}<label class="secondary filebtn">${draft.photo ? 'Change photo' : 'Add a photo'}<input type="file" accept="image/*" id="photo"></label>${draft.photo ? link('Remove photo', 'noPhoto', '') : ''}</div>`;
@@ -108,10 +108,10 @@ function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
   <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
-  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4" muted playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<strong>Play</strong><span>501 against bots or friends</span></button>
+  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4" muted playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   <h2>Challenge a bot</h2>
-  <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><strong>${b.name}</strong><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}</div>
+  <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><b class="title">${b.name}</b><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}</div>
   <h2>Your numbers</h2>
   ${h.length ? `<div class="numbers">${[[one(me.avg), 'Average'], [me.chances ? Math.round(me.outs / me.chances * 100) + '%' : '–', 'Checkout'], [me.n180, '180s']].map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>` : '<p class="soft">Play a match and your average, checkouts and 180s appear here.</p>'}
   ${h.length ? `<h2>Recent matches</h2>${h.slice(0, 8).map(m => {
@@ -158,7 +158,7 @@ function resultScreen() {
   const m = result, solo = m.players.length === 1, w = m.winner, bot = m.players.find(p => p.bot);
   const rows = [['Average', s => one(s.avg)], ['Best visit', s => s.best], ['100 and up', s => s.n100], ['180s', s => s.n180], ['Best finish', s => s.bestOut || '–']];
   return `<div class="page">${bar()}${bot ? `<img class="bust" src="img/${bot.bot}-${w === 0 ? 'sad' : 'happy'}.png" alt="">` : ''}
-  <h1 class="huge">${solo ? 'Leg done' : w === 0 ? 'You won' : `${esc(m.players[w].name)} won`}</h1>
+  <h1 class="huge slant">${solo ? 'Leg done' : w === 0 ? 'You won' : `${esc(m.players[w].name)} won`}</h1>
   ${solo ? '' : `<p class="final">${m.score.join('–')}</p>`}
   <table><thead><tr><th></th>${m.players.map(p => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([t, f]) => `<tr><th scope="row">${t}</th>${m.stats.map(s => `<td>${f(s)}</td>`).join('')}</tr>`).join('')}</tbody></table>
   <button class="primary" data-act="start">Play again</button><button class="secondary" data-act="go" data-v="home">Done</button></div>`;
@@ -469,6 +469,6 @@ navigator.serviceWorker?.register('sw.js').catch(() => {});
 if (new URLSearchParams(location.search).has('sim')) await import('../test/sim.js').then(m => m.install(camera));
 // The score font and the bots are there before the first screen, so nothing shifts when they arrive.
 for (const b of BOTS) new Image().src = `img/${b.id}-smug.png`;
-await Promise.race([document.fonts.load('850 46px Score'), new Promise(r => setTimeout(r, 800))]).catch(() => {});
+await Promise.race([Promise.all(['750 46px Score', '600 expanded 31px Title', 'italic 650 expanded 46px Title'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 800))]).catch(() => {});
 go('home');
 if (db.me) sync();
