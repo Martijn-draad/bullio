@@ -48,21 +48,13 @@ small { display: block; font-size: 13px; color: var(--muted); }
 .bots button { flex: none; text-align: center; font-size: 14px; } .bots .face { width: 84px; height: 84px; margin-bottom: 6px; }
 /* Bots stand in the dark, under the same lamp as the board. The name lies over the picture. */
 .stand { display: block; flex: none; } .stand img { width: 100%; height: auto; aspect-ratio: 1; display: block; }
-.bots.cards { gap: 14px; } .bots.cards button, .hero { --x: 50%; --r: 75% 60%; position: relative; border-radius: 20px; overflow: hidden; background: radial-gradient(var(--r) at var(--x) 35%, #5960678a, #59606700), linear-gradient(#24282c, #121416 80%); }
+.bots.cards { gap: 14px; } .bots.cards button { --x: 50%; --r: 75% 60%; position: relative; border-radius: 20px; overflow: hidden; background: radial-gradient(var(--r) at var(--x) 35%, #5960678a, #59606700), linear-gradient(#24282c, #121416 80%); }
 .bots.cards button { width: 164px; height: 224px; } .cards .stand { position: absolute; top: 14px; left: -6px; right: -6px; }
 .cards .stand img { -webkit-mask: linear-gradient(#000 62%, #0000 98%); mask: linear-gradient(#000 62%, #0000 98%); }
 .cards .stand::after { content: ""; position: absolute; inset: 66px 0 -40px; background: linear-gradient(#0f111300, #0f1113dc 58%, #0f1113 82%); }
-.bots.cards button::after, .hero::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 1px 0 #ffffff24, inset 0 0 0 1px #ffffff0f; }
+.bots.cards button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 1px 0 #ffffff24, inset 0 0 0 1px #ffffff0f; }
 .name { position: absolute; inset: auto 14px 12px; display: flex; align-items: baseline; gap: 3px; text-align: left; } .name strong { font-size: 24px; white-space: nowrap; } .name .title { flex: 1; font-size: 17px; white-space: nowrap; }
-.bots.small .face { width: 60px; height: 60px; } .bots.small b { color: var(--muted); } .bots.small [aria-pressed=true] b { color: var(--accent); }
-.bots.small b { transition: color .2s; } .bots.small button::after { content: ""; display: block; height: 3px; border-radius: 2px; margin-top: 6px; background: var(--accent); transform: scaleX(0); transition: transform .3s var(--out); } .bots.small [aria-pressed=true]::after { transform: none; }
 .numbers { display: flex; gap: 40px; } .numbers strong { font-size: 60px; }
-/* The chosen bot stands on the bottom edge of his own card. */
-.hero { --x: 24%; --r: 46% 74%; display: flex; align-items: stretch; gap: 10px; margin-top: 8px; }
-.hero .stand { width: clamp(132px, 47vw, 186px); align-self: flex-end; margin: 12px 0 0 -6px; } .hero img { animation: rise .42s var(--out); } @keyframes rise { from { translate: 0 14px; } }
-.hero div { flex: 1; min-width: 0; align-self: center; padding: 16px 14px 16px 0; } .hero p { color: var(--muted); font-size: 15px; margin-top: 6px; } .hero b { display: block; font-size: 15px; line-height: 1.3; margin-top: 8px; }
-.hero .won { color: var(--text); } .hero h1 { font-size: clamp(20px, 6.6vw, 26px); white-space: nowrap; }
-.hero + .bots { margin-top: 12px; margin-bottom: 10px; }
 .choice { position: relative; display: flex; gap: 4px; padding: 4px; background: var(--well); border-radius: 17px; }
 .choice button { flex: 1 1 0; min-width: 0; min-height: 46px; border-radius: 13px; color: var(--muted); font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; }
 .choice button { position: relative; transition: color .2s; } .choice [aria-pressed=true] { color: var(--text); }
@@ -128,15 +120,25 @@ dialog.aim { background: var(--bg); box-shadow: none; height: 100dvh; max-height
 :root {
   --room: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cg fill='%23fff'%3E%3Cpath d='M0 0H46L24 38z' fill-opacity='.019'/%3E%3Cpath d='M46 0H100L73 30z' fill-opacity='.041'/%3E%3Cpath d='M46 0L73 30L24 38z' fill-opacity='.03'/%3E%3Cpath d='M24 38L73 30L60 72z' fill-opacity='.014'/%3E%3C/g%3E%3Cg fill='%23000'%3E%3Cpath d='M0 0L24 38L0 62z' fill-opacity='.066'/%3E%3Cpath d='M100 0V58L73 30z' fill-opacity='.055'/%3E%3Cpath d='M100 58L73 30L60 72z' fill-opacity='.121'/%3E%3Cpath d='M0 62L24 38L60 72L30 100H0z' fill-opacity='.11'/%3E%3Cpath d='M30 100L60 72L100 58V100z' fill-opacity='.165'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
 }
-.bots.cards button, .bots.cards button::before, .hero, .hero::before, .panel, .picture {
+.bots.cards button, .bots.cards button::before, .panel, .picture, .roster, .tile, .tile::before {
   border-radius: 0; clip-path: polygon(0 var(--c), calc(var(--c) * var(--k)) calc(var(--c) * var(--k)), var(--c) 0, calc(100% - var(--c)) 0, calc(100% - var(--c) * var(--k)) calc(var(--c) * var(--k)), 100% var(--c), 100% calc(100% - var(--c)), calc(100% - var(--c) * var(--k)) calc(100% - var(--c) * var(--k)), calc(100% - var(--c)) 100%, var(--c) 100%, calc(var(--c) * var(--k)) calc(100% - var(--c) * var(--k)), 0 calc(100% - var(--c))); --c: 22px; --k: .3; }
 .panel { --c: 28px; }
 .panel.active { background: var(--room), radial-gradient(120% 90% at 30% 0, #2b3035, #17191c 75%); box-shadow: none; }
-.bots.cards button, .hero { background: linear-gradient(#4b5157, #22252a 55%); } .bots.cards button::after, .hero::after { content: none; }
-.bots.cards button::before, .hero::before { content: ""; position: absolute; inset: 1px; background: var(--room), radial-gradient(var(--r) at var(--x) 35%, #596067b0, #59606700), linear-gradient(#2a2e33, #141619 80%); } .hero > * { position: relative; }
+.bots.cards button { background: linear-gradient(#4b5157, #22252a 55%); } .bots.cards button::after { content: none; }
+.bots.cards button::before { content: ""; position: absolute; inset: 1px; background: var(--room), radial-gradient(var(--r) at var(--x) 35%, #596067b0, #59606700), linear-gradient(#2a2e33, #141619 80%); }
 .letters, .photo, dialog canvas { border-radius: 0; clip-path: polygon(36.6% 0, 63.4% 0, 86.6% 13.4%, 100% 36.6%, 100% 63.4%, 86.6% 86.6%, 63.4% 100%, 36.6% 100%, 13.4% 86.6%, 0 63.4%, 0 36.6%, 13.4% 13.4%); box-shadow: none; }
 .letters { background: linear-gradient(#444a51, #25292d); }
 dialog { border-radius: 0; clip-path: polygon(0 30px, 9px 9px, 30px 0, calc(100% - 30px) 0, calc(100% - 9px) 9px, 100% 30px, 100% 100%, 0 100%); } dialog.aim { clip-path: none; }
+/* Choosing a bot: the chosen one talks to you, the others stand in one block below. */
+.tile { --c: 16px; position: relative; display: block; flex: none; aspect-ratio: 1; background: linear-gradient(#4b5157, #22252a 60%); transition: background-color .2s; } .tile::before { content: ""; position: absolute; inset: 1px; --c: 15.5px; background: radial-gradient(75% 65% at 50% 38%, #59606799, #59606700), linear-gradient(#2a2e33, #15171a 85%); }
+.tile img { position: absolute; left: 4%; bottom: 0; width: 92%; height: auto; }
+.hero { display: flex; align-items: center; gap: 18px; margin-top: 8px; } .hero .tile { width: 124px; --c: 20px; } .hero .tile::before { --c: 19.5px; } .hero img { animation: rise .42s var(--out); } @keyframes rise { from { translate: 0 14px; } }
+.hero q { position: relative; flex: 1; min-width: 0; quotes: none; background: var(--text); color: var(--bg); border-radius: 18px; padding: 16px 18px; font-size: 17px; font-weight: 500; line-height: 1.3; align-items: center; }
+.hero q::before { content: ""; position: absolute; right: calc(100% - 1px); top: 50%; translate: 0 -50%; border: solid transparent; border-width: 9px 12px 9px 0; border-right-color: var(--text); }
+.named { display: flex; align-items: baseline; gap: 10px; min-width: 0; } .named h1 { font-size: 24px; white-space: nowrap; }
+.roster { background: var(--surface); padding: 16px 14px 14px; margin: 4px 0 10px; } .roster > div:first-child { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+.bots.small { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 10px; margin: 0; padding: 0; overflow: visible; } .bots.small b { display: block; margin-top: 6px; color: var(--muted); font-weight: 600; transition: color .2s; } .bots.small .face { height: auto; width: 92%; margin: 0; }
+.bots.small [aria-pressed=true] .tile { background: var(--accent); } .bots.small [aria-pressed=true] .tile::before { inset: 2.5px; --c: 15px; } .bots.small [aria-pressed=true] b { color: var(--accent); }
 
 @media (max-height: 700px) {
   #app.match { gap: 6px; } #dock { height: 286px; } .panel:not(.active) { flex-basis: 58px; padding: 0 16px; justify-content: center; } .panel:not(.active) .mid { display: none; } .panel:not(.active) .mini { display: block; margin-right: 10px; }
@@ -156,12 +158,12 @@ form { display: grid; gap: 14px; margin-top: 8px; } .field em { font: 400 14px -
 .crew::before { content: ""; position: absolute; inset: -22% -18px 0; background: radial-gradient(closest-side, #ffffff1a, transparent); } .crew { position: relative; width: 100%; aspect-ratio: 1 / .74; border-bottom: 1px solid var(--line); } .crew img { position: absolute; width: 50%; bottom: 0; } .crew img:nth-child(1) { width: 46%; left: 12.5%; bottom: 36%; } .crew img:nth-child(2) { width: 46%; left: 41.5%; bottom: 36%; } .crew img:nth-child(3) { left: -4%; } .crew img:nth-child(4) { left: 54%; } .crew img:nth-child(5) { left: 25%; }
 dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; touch-action: none; cursor: grab; } dialog input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 @media (max-height: 700px) { .hello h1 { font-size: 36px; } .crew { width: 80%; margin: 0 auto; } }
-.hero .even { display: grid; } .even span { grid-area: 1 / 1; } .even span { transition: opacity .22s .06s; } .even [aria-hidden] { opacity: 0; visibility: hidden; transition: opacity .1s, visibility 0s .1s; }
+.even { display: grid; } .even span { grid-area: 1 / 1; } .even span { transition: opacity .22s .06s; } .even [aria-hidden] { opacity: 0; visibility: hidden; transition: opacity .1s, visibility 0s .1s; }
 @media (max-height: 600px) { .active .side i { display: none; } .active .side strong { font-size: 26px; } }
 /* Movement tied to scrolling, where the browser supports it. */
 @supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
   .play { animation: sink linear both; animation-timeline: scroll(root); animation-range: 0 540px; } @keyframes sink { to { opacity: .25; } }
-  :is(.bots .face, .cards button) { animation: edge linear both; animation-timeline: view(inline); } @keyframes edge { 0%, 100% { scale: .82; opacity: .5; } 22%, 78% { scale: 1; opacity: 1; } }
+  .cards button { animation: edge linear both; animation-timeline: view(inline); } @keyframes edge { 0%, 100% { scale: .82; opacity: .5; } 22%, 78% { scale: 1; opacity: 1; } }
 } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition-property: opacity, color, background-color !important; } dialog, ::backdrop { transition: none !important; } }
 /* On a wide screen the board also falls away at the sides. */

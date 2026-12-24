@@ -8,7 +8,7 @@ import { LOGO, MARK } from './logo.js';
 import * as account from './account.js';
 import { load, Cropper } from './photo.js';
 import { setSound, unlock, play } from './sound.js';
-import { put, enter, leave, ghost, reveal, glide } from './motion.js';
+import { put, enter, leave, ghost, reveal } from './motion.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const app = $('#app'), sheet = $('#sheet');
@@ -35,11 +35,11 @@ const ICON = {
 };
 const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const face = key => `<img class="face" src="img/${key}.png" alt="">`;
-/** A bot on a plain field of his own colour. Same as BotStand.swift. */
+/** The portrait on a bot card. Same as BotStand.swift. */
 const stand = (b, mood) => `<span class="stand"><img data-key="${b.id}" src="img/${b.id}-${mood}.png" alt=""></span>`;
 /** Someone's photo, or the first letters of their name. */
 const portrait = (name, photo) => photo ? `<img class="face photo" src="${esc(photo)}" alt="">` : `<span class="face letters" aria-hidden="true"><svg viewBox="0 0 100 100"><text x="50" y="68">${esc(initials(name))}</text></svg></span>`;
-/** The chosen bot's text in the space of the longest one, so the card keeps its height. */
+/** The chosen bot's text in the space of the longest one, so the bubble keeps its height. */
 const tallest = (bot, text) => BOTS.map(x => `<span${x === bot ? '' : ' aria-hidden="true"'}>${text(x)}</span>`).join('');
 const initials = n => { const w = n.trim().split(/[\s_]+/).filter(Boolean).map(x => [...x]); return (w.length > 1 ? w[0][0] + w.at(-1)[0] : (w[0] ?? ['?']).slice(0, 2).join('')).toUpperCase(); };
 /** The first player is always the owner of this phone. */
@@ -57,11 +57,9 @@ function go(name) {
 function render() {
   if (!db.me && !GUEST.includes(screen)) screen = app.className = 'welcome';
   if (screen === 'match') return renderMatch();
-  const old = $('.bots [aria-pressed=true]', app)?.dataset.v, first = app.html == null;
+  const first = app.html == null;
   put(app, ({ home, player, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
   if (first) rollFilm($('.film', app));
-  const row = $('.bots', app), chosen = $('.bots [aria-pressed=true]', app);
-  if (chosen && (first || old !== chosen.dataset.v)) row.scrollTo({ left: row.scrollLeft + chosen.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - chosen.offsetWidth) / 2, behavior: first ? 'instant' : glide() });
 }
 
 // MARK: Player, home, setup, result
@@ -145,8 +143,10 @@ function setup() {
   const step = (k, title, note, min, max) => `<div class="step"><span><b class="tick">${title}</b><small class="tick">${note}</small></span><button data-act="step" data-k="${k}" data-v="-2" ${s[k] <= min ? 'disabled' : ''} aria-label="Fewer ${k}">−</button><button data-act="step" data-k="${k}" data-v="2" ${s[k] >= max ? 'disabled' : ''} aria-label="More ${k}">+</button></div>`;
   return `<div class="page">${bar(back('home'))}
   ${choice('mode', [['bot', 'Bot'], ['friend', 'Friend'], ['practice', 'Practice']], s.mode)}
-  ${s.mode === 'bot' ? `<div class="hero">${stand(b, 'smug')}<div><h1 data-key="${b.id}">${b.name}</h1><b class="won even">${tallest(b, x => `${x.avg} avg, ${STYLE[x.style]}`)}</b><p class="even">${tallest(b, x => x.tagline)}</p></div></div>
-  <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}">${face(x.id)}<b>${x.avg}</b></button>`).join('')}</div>` : ''}
+  ${s.mode === 'bot' ? `<div class="hero"><span class="tile"><img data-key="${b.id}" src="img/${b.id}-smug.png" alt=""></span><q class="even">${tallest(b, x => esc(x.lines.greeting[0]))}</q></div>
+  <div class="named"><h1 data-key="${b.id}">${b.name}</h1><span class="soft">${b.avg} avg, ${STYLE[b.style]}</span></div>
+  <div class="roster"><div><h2>Choose a bot</h2><span class="soft">${BOTS.length} bots</span></div>
+  <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}, ${x.avg} average"><span class="tile"><img class="face" src="img/${x.id}-neutral.png" alt=""></span><b>${x.avg}</b></button>`).join('')}</div></div>` : ''}
   ${s.mode === 'friend' ? `<label class="field">Your friend’s name<input id="friend" maxlength="14" autocomplete="off" enterkeyhint="done" value="${esc(db.friend)}"></label>` : ''}
   <h3>Start score</h3>${choice('start', [[501, '501'], [301, '301'], [101, '101']], s.start)}
   <h3>Finish</h3>${choice('out', [['double', 'Double out'], ['single', 'Single out']], s.out)}

@@ -90,4 +90,3 @@ document.addEventListener('pointerdown', e => {
   press = { el, at: performance.now(), up: to ? { scale: [to, 1] } : { opacity: [.7, 1] }, down: el.animate(frames, { duration: 90, easing: 'ease-out', fill: 'forwards' }) };
 }, { passive: true });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, release, { passive: true });
-export const glide = () => calm.matches ? 'auto' : 'smooth';
