@@ -96,26 +96,24 @@ function player() {
 
 // Behind Play a dart lands on the board, over and over. The film starts and ends in the dark, so it loops unseen.
 let film = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-let filmWaits = false;
+/** The picture stays until the film really plays, however long loading takes. */
+const filming = on => document.documentElement.classList.toggle('filming', on);
 function rollFilm(v) {
+  filming(false);
   if (!v) return;
-  const still = () => { film = false; v.remove(); };
-  v.muted = true; v.onerror = still;
-  v.play().catch(e => {
-    if (e.name !== 'NotAllowedError') return e.name === 'AbortError' || still();
-    // In low power mode a phone only starts a film after a touch. Until then the picture stays.
-    v.hidden = filmWaits = true;
-    addEventListener('touchend', () => { filmWaits = false; const now = $('.film', app); if (now) { now.hidden = false; now.play().catch(still); } }, { once: true });
-  });
-  setTimeout(() => { if (v.isConnected && !v.paused && !v.currentTime && !document.hidden) still(); }, 4000);
+  v.muted = true;
+  v.addEventListener('playing', () => filming(true), { once: true });
+  v.onerror = () => { film = false; filming(false); v.remove(); };
+  // In low power mode a phone only starts a film after a touch.
+  v.play().catch(e => { if (e.name === 'NotAllowedError') addEventListener('touchend', () => $('.film', app)?.play().catch(() => {}), { once: true }); });
   // Out of sight it rests, which saves the battery.
-  new IntersectionObserver(([e]) => filmWaits ? 0 : e.isIntersecting ? v.play().catch(() => {}) : v.pause()).observe(v);
+  new IntersectionObserver(([e]) => e.isIntersecting ? v.play().catch(() => {}) : v.pause()).observe(v);
 }
 function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
   <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
-  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?2"' + (filmWaits ? ' hidden' : '') + ' muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
+  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?2" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   <h2>Challenge a bot</h2>
   <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><b class="title">${b.name}</b><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}</div>
