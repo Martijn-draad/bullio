@@ -35,7 +35,7 @@ small { display: block; font-size: 13px; color: var(--muted); }
 .me { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 17px; }
 /* The board under its lamp. The picture runs to the edges and falls away into the page. */
 .play { position: relative; margin: -86px -18px 0; height: min(116vw, 540px); text-align: left; padding: 0 18px 6px; display: flex; flex-direction: column; justify-content: flex-end; }
-.play::before, .film { content: ""; position: absolute; inset: 0; mask-image: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); -webkit-mask-image: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); }
+.play::before, .film { content: ""; position: absolute; inset: 0; mask-image: linear-gradient(#0000004d 40px, #000 130px, #000 52%, #0000004d 76%, transparent 97%); -webkit-mask-image: linear-gradient(#0000004d 40px, #000 130px, #000 52%, #0000004d 76%, transparent 97%); }
 .play .film { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; pointer-events: none; } .play:has(.film)::before { display: none; }
 .play::before { background: url(img/board-hero.jpg) 50% 0 / cover no-repeat; animation: lamp 1.1s .1s var(--out) backwards; }
 @keyframes lamp { from { opacity: 0; scale: 1.05; filter: brightness(.3); } }
@@ -173,4 +173,4 @@ dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border
 } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition-property: opacity, color, background-color !important; } dialog, ::backdrop { transition: none !important; } }
 /* On a wide screen the board also falls away at the sides. */
-@media (min-width: 600px) { .play::before, .film { --down: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); --side: linear-gradient(90deg, transparent, #000 22%, #000 88%, transparent); mask: var(--down), var(--side); mask-composite: intersect; -webkit-mask: var(--down), var(--side); -webkit-mask-composite: source-in; mask-composite: intersect; } }
+@media (min-width: 600px) { .play::before, .film { --down: linear-gradient(#0000004d 40px, #000 130px, #000 52%, #0000004d 76%, transparent 97%); --side: linear-gradient(90deg, transparent, #000 22%, #000 88%, transparent); mask: var(--down), var(--side); mask-composite: intersect; -webkit-mask: var(--down), var(--side); -webkit-mask-composite: source-in; mask-composite: intersect; } }
