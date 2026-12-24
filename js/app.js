@@ -103,7 +103,7 @@ function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
   <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b></button>
-  <button class="play" data-act="go" data-v="setup"><strong>Play</strong><span>501 against bots or friends</span>${boardSVG()}</button>
+  <button class="play" data-act="go" data-v="setup"><strong>Play</strong><span>501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   <h2>Challenge a bot</h2>
   <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><strong>${b.name}</strong><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}</div>
@@ -119,6 +119,17 @@ function totals() {
   for (const m of db.history) for (const k in t) t[k] += m.stats[0][k];
   return { ...t, avg: t.darts ? t.points * 3 / t.darts : null };
 }
+/** A length both ways: "First to 3 legs" is the same match as "Best of 5 legs". */
+function length(n, unit) {
+  const w = (n + 1) / 2, say = (t, k) => `${t} ${k} ${unit}${k === 1 ? '' : 's'}`, both = [say('Best of', n), say('First to', w)];
+  return db.setup.count === 'first' ? both.reverse() : both;
+}
+/** Switching between legs and sets keeps the number. A set is first to 3 legs unless you change it. */
+function playFor(unit) {
+  const s = db.setup;
+  if (unit === 'sets' && s.sets === 1) { s.sets = Math.min(13, Math.max(3, s.legs)); s.legs = 5; }
+  if (unit === 'legs' && s.sets > 1) { s.legs = s.sets; s.sets = 1; }
+}
 function setup() {
   const s = db.setup, b = botBy(s.bot), other = s.mode === 'bot' ? b.name : db.friend || 'Friend';
   const step = (k, title, note, min, max) => `<div class="step"><span><b class="tick">${title}</b><small class="tick">${note}</small></span><button data-act="step" data-k="${k}" data-v="-2" ${s[k] <= min ? 'disabled' : ''} aria-label="Fewer ${k}">−</button><button data-act="step" data-k="${k}" data-v="2" ${s[k] >= max ? 'disabled' : ''} aria-label="More ${k}">+</button></div>`;
@@ -127,11 +138,13 @@ function setup() {
   ${s.mode === 'bot' ? `<div class="hero">${stand(b, 'smug')}<div><h1 data-key="${b.id}">${b.name}</h1><b class="won even">${tallest(b, x => `${x.avg} avg, ${STYLE[x.style]}`)}</b><p class="even">${tallest(b, x => x.tagline)}</p></div></div>
   <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}">${face(x.id)}<b>${x.avg}</b></button>`).join('')}</div>` : ''}
   ${s.mode === 'friend' ? `<label class="field">Your friend’s name<input id="friend" maxlength="14" autocomplete="off" enterkeyhint="done" value="${esc(db.friend)}"></label>` : ''}
-  <h3>Start score</h3>${choice('start', [[501, '501'], [301, '301']], s.start)}
+  <h3>Start score</h3>${choice('start', [[501, '501'], [301, '301'], [101, '101']], s.start)}
   <h3>Finish</h3>${choice('out', [['double', 'Double out'], ['single', 'Single out']], s.out)}
   ${s.mode === 'practice' ? '' : `<h3>Match length</h3>
-  ${step('legs', s.legs === 1 ? 'Single leg' : `Best of ${s.legs} legs`, `First to ${legsToWin(s)}`, 1, 11)}
-  ${step('sets', s.sets === 1 ? 'No sets' : `Best of ${s.sets} sets`, s.sets === 1 ? 'Tap plus to play sets' : `First to ${(s.sets + 1) / 2}`, 1, 7)}
+  ${choice('count', [['first', 'First to'], ['best', 'Best of']], s.count ?? 'best')}
+  ${s.sets > 1 ? step('sets', ...length(s.sets, 'set'), 3, 13) : step('legs', ...length(s.legs, 'leg'), 1, 21)}
+  ${choice('unit', [['legs', 'Legs'], ['sets', 'Sets']], s.sets > 1 ? 'sets' : 'legs')}
+  ${s.sets > 1 ? step('legs', ...length(s.legs, 'leg'), 1, 21).replace('</small>', ' in every set</small>') : ''}
   <h3>Who throws first</h3>${choice('first', [[0, 'You'], [1, other], ['random', 'Random']], s.first)}`}
   <h3>Scoring</h3>${choice('input', [['camera', 'Camera'], ['pad', 'By hand']], db.input === 'camera' ? 'camera' : 'pad')}
   <p class="soft">${db.input === 'camera' ? 'Put the phone on a stand 1 to 1.5 metres from the board, a little to one side. You can switch during the match.' : 'Tap each dart on the pad. You can switch during the match.'}</p>
@@ -326,7 +339,7 @@ const ACTIONS = {
   askDelete: () => openSheet('ask', '<h2>Delete your account?</h2><p>This removes your account, photo and all matches, everywhere. It can’t be undone.</p><p class="problem" role="alert"></p><button class="primary" data-act="close">Keep my account</button><button class="secondary bad" data-act="deleteAccount">Delete account</button>'),
   deleteAccount: (v, k, ev, b) => busy(b, async () => { await account.deleteAccount(); sheet.close(); forget(); }),
   challenge: v => { db.setup.mode = 'bot'; db.setup.bot = v; save(); go('setup'); },
-  set: (v, k) => { if (k === 'input') db.input = v; else db.setup[k] = /^\d+$/.test(v) ? +v : v; save(); render(); },
+  set: (v, k) => { if (k === 'input') db.input = v; else if (k === 'unit') playFor(v); else db.setup[k] = /^\d+$/.test(v) ? +v : v; save(); render(); },
   step: (v, k) => { db.setup[k] += +v; save(); render(); },
   start: startMatch,
   resume: () => openMatch(Match.from(db.active)),
