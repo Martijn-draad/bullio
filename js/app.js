@@ -1,4 +1,4 @@
-import { Match, value, spoken, left, sum, complete, scored, statsOf, legsToWin, segmentAt, polar, R } from './core.js';
+import { Match, value, spoken, left, sum, complete, scored, statsOf, legsToWin, segmentAt, centerOf, polar, R } from './core.js';
 import { BOTS, STYLE, botBy } from './bots.js';
 import { HANDLES, apply, fromHandles } from './vision.js';
 import { camera } from './camera.js';
@@ -17,6 +17,7 @@ const one = n => n == null ? '–' : n.toFixed(1);
 const KEY = 'bullio';
 const db = Object.assign({ me: null, friend: '', history: [], active: null, input: 'camera', sound: true, setup: { mode: 'bot', bot: 'otis', start: 501, out: 'double', legs: 3, sets: 1, first: 0 } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { console.warn('Could not save', e); } };
+if (db.input === 'board') db.input = 'camera'; // the board is part of the camera view now
 setSound(db.sound);
 for (const m of db.history) m.id ??= 'web-' + m.at; // matches from before accounts
 // A bot can get a new name in an update; saved matches follow.
@@ -28,7 +29,7 @@ const ICON = {
   sound: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 010 7M19 6a9 9 0 010 12"/>', mute: '<path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6"/>',
   camera: '<path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3"/><circle cx="12" cy="12" r="3.5"/>',
   pad: '<path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z" fill="currentColor" stroke="none"/>',
-  board: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>', back: '<path d="M15 5l-7 7 7 7"/>', again: '<path d="M19 12a7 7 0 11-2.5-5.4M17 2v5h-5"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>', again: '<path d="M19 12a7 7 0 11-2.5-5.4M17 2v5h-5"/>',
 };
 const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const face = key => `<img class="face" src="img/${key}.png" alt="">`;
@@ -122,7 +123,7 @@ function setup() {
   ${step('sets', s.sets === 1 ? 'No sets' : `Best of ${s.sets} sets`, s.sets === 1 ? 'Tap plus to play sets' : `First to ${(s.sets + 1) / 2}`, 1, 7)}
   <h3>Who throws first</h3>${choice('first', [[0, 'You'], [1, other], ['random', 'Random']], s.first)}`}
   <h3>Scoring</h3>${choice('input', [['camera', 'Camera'], ['pad', 'By hand']], db.input === 'camera' ? 'camera' : 'pad')}
-  <p class="soft">${db.input === 'camera' ? 'Put the phone on a stand 1 to 1.5 metres from the board, a little to one side. You can switch during the match.' : 'Tap each dart on the pad or on a board. You can switch during the match.'}</p>
+  <p class="soft">${db.input === 'camera' ? 'Put the phone on a stand 1 to 1.5 metres from the board, a little to one side. You can switch during the match.' : 'Tap each dart on the pad. You can switch during the match.'}</p>
   <button class="primary" data-act="start">Start match</button></div>`;
 }
 function resultScreen() {
@@ -140,7 +141,7 @@ function openMatch(match) {
   unlock();
   screen = 'match'; app.html = null; app.className = 'match'; lastPlayer = null; ring = '';
   app.innerHTML = `<header id="top"></header><section id="score"><div id="panels"></div><div id="moment" aria-live="polite"></div></section>
-  <section id="dock"><div id="tabs"></div><div id="cam" hidden><button class="window" data-act="aim" aria-label="Live camera. Tap to align the board."><video muted playsinline autoplay></video><svg class="rings"></svg></button><div id="panel" aria-live="polite"></div></div><div id="pane"></div></section>`;
+  <section id="dock"><div id="tabs"></div><div id="cam" hidden><video muted playsinline autoplay aria-hidden="true"></video><button class="tap" data-act="board"></button><div id="panel" aria-live="polite"></div></div><div id="pane"></div></section>`;
   session?.stop();
   db.active = match.m; save();
   session = new Session(match, {
@@ -186,48 +187,66 @@ function panel(i) {
 function renderDock() {
   const e = session.e, fixing = session.correcting !== null, bot = (session.botTurn && !fixing) || (e.finished && session.bot), mode = db.input;
   $('#tabs').hidden = !!bot || fixing || e.finished;
-  put($('#tabs'), [['camera', 'Camera'], ['pad', 'Pad'], ['board', 'Board']].map(([k, t]) => `<button data-act="input" data-v="${k}" aria-pressed="${k === mode}">${icon(k)}${t}</button>`).join(''));
+  put($('#tabs'), [['camera', 'Camera'], ['pad', 'Pad']].map(([k, t]) => `<button data-act="input" data-v="${k}" aria-pressed="${k === mode}">${icon(k)}${t}</button>`).join(''));
   const cam = !bot && !fixing && mode === 'camera' && !e.finished;
   $('#cam').hidden = !cam; $('#pane').hidden = cam;
   if (cam) {
-    const video = $('.window video');
+    const video = $('#cam video'), tap = $('#cam .tap'), q = session.q, open = tappable();
     if (video.srcObject !== camera.stream) { video.srcObject = camera.stream; video.play().catch(() => {}); }
-    $('.window').classList.toggle('ready', camera.status === 'ready' && !!camera.stream);
-    drawRings($('.window .rings'), camera.cal);
+    $('#cam').classList.toggle('live', !!camera.stream);
+    $('#cam').classList.toggle('ready', !!camera.stream && camera.status === 'ready');
+    tap.disabled = !open; tap.setAttribute('aria-label', open ? 'Tap where the dart landed' : 'Darts on the board');
+    // Between visits the board still shows the darts that have to come out.
+    const darts = q?.t === 'pull' ? session.landed : e.visit.darts.map(where);
+    put(tap, boardSVG(q?.t === 'confirm' ? [...darts, q.d.p] : darts, q?.t === 'confirm' ? q.d.s : q?.t === 'pull' ? null : e.route(e.player)?.[0]));
+    placeFilm(video, $('svg', tap));
     return put($('#panel'), cameraPanel());
   }
   if (bot) return put($('#pane'), `<div class="stage">${boardSVG(session.botDarts)}<div class="actor">${session.line ? `<q>${session.line}</q>` : ''}<img src="img/${session.bot.id}-${session.mood}.png" alt=""><small>${e.finished ? '' : session.botDarts.length ? 'Throwing' : 'Stepping up'}</small></div></div>`);
   if (e.finished) return put($('#pane'), '');
   if (fixing) return put($('#pane'), `<div class="fixhead"><b>Correct dart ${session.correcting + 1}</b><button data-act="fixCancel">Cancel</button></div>${pad()}`);
-  if (mode === 'board') return put($('#pane'), `<div class="boardin"><button class="tap" data-act="board" aria-label="Tap where the dart landed">${boardSVG(e.visit.darts.map(d => d.p), e.route(e.player)?.[0])}</button><div><button data-act="dart" data-v="Miss">Miss</button><button data-act="undo" aria-label="Undo last dart">${icon('undo')}</button></div></div>`);
   put($('#pane'), pad());
 }
-function pad(undo = true) {
+function pad() {
   const key = (t, s, off) => `<button data-act="dart" data-v="${s}" aria-label="${spoken(s)}" ${off ? 'disabled' : ''}>${t}</button>`;
   return `<div class="pad ${ring ? 'ringed' : ''}"><div class="mult"><button data-act="ring" data-v="D" aria-pressed="${ring === 'D'}">Double</button><button data-act="ring" data-v="T" aria-pressed="${ring === 'T'}">Treble</button></div>
   <div class="keys">${Array.from({ length: 20 }, (_, i) => key(i + 1, ring + (i + 1))).join('')}${key('25', ring === 'D' ? 'Bull' : '25', ring === 'T')}</div>
-  <div class="last">${key('Bull', 'Bull')}${key('Miss', 'Miss')}${undo ? `<button data-act="undo" aria-label="Undo last dart">${icon('undo')}</button>` : ''}</div></div>`;
+  <div class="last">${key('Bull', 'Bull')}${key('Miss', 'Miss')}<button data-act="undo" aria-label="Undo last dart">${icon('undo')}</button></div></div>`;
 }
+const where = d => d.p ?? (d.s === 'Miss' ? null : centerOf(d.s));
+/** The board takes taps while the camera can't read or asks something, so no dart is counted twice. */
+const tappable = () => !session.botTurn && (camera.access !== 'granted' || (session.q ? session.q.t !== 'pull' : ['searching', 'lost'].includes(camera.status)));
+/** Once the board is found, the filmed board lies exactly behind the drawn one. */
+function placeFilm(video, board) {
+  const cal = camera.cal;
+  video.classList.toggle('placed', !!cal);
+  if (!cal) return video.removeAttribute('style');
+  const at = (x, y) => apply(cal.h, x, y), c = at(0, 0), r = [[R.d1, 0], [-R.d1, 0], [0, R.d1], [0, -R.d1]].reduce((s, p) => { const q = at(...p); return s + Math.hypot(q[0] - c[0], q[1] - c[1]) / 4; }, 0);
+  const b = board.getBoundingClientRect(), o = $('#cam').getBoundingClientRect(), k = Math.min(b.width, b.height) / 400 * R.d1 / r;
+  Object.assign(video.style, { width: camera.size.w * k + 'px', height: camera.size.h * k + 'px', left: b.x + b.width / 2 - o.x - c[0] * k + 'px', top: b.y + b.height / 2 - o.y - c[1] * k + 'px' });
+}
+addEventListener('resize', () => { if (screen === 'match') renderMatch(); });
 function cameraPanel() {
-  const note = (t, d) => `<h2>${t}</h2><p>${d}</p>`, btn = (t, act, v = '') => `<button class="small" data-act="${act}" data-v="${v}">${t}</button>`, q = session.q, other = btn('Enter score', 'other');
+  const note = (t, d) => `<h2>${t}</h2><p>${d}</p>`, btn = (t, act, v = '') => `<button class="small" data-act="${act}" data-v="${v}">${t}</button>`, q = session.q;
+  const undo = session.e.canUndo ? btn('Undo', 'undo') : '', miss = btn('Miss', 'dart', 'Miss'), hand = `<div class="alts">${miss}${session.e.canUndo ? `<button data-act="undo" aria-label="Undo last dart">${icon('undo')}</button>` : ''}</div>`, view = btn('Camera view', 'aim');
   switch (camera.access) {
-    case 'denied': return note('Camera access is off', 'Allow the camera for this site in Safari’s settings, then try again.') + btn('Try again', 'camStart');
-    case 'insecure': return note('Camera needs https', 'Open BULLIO with an address that starts with https.');
-    case 'unavailable': return note('No camera here', 'The camera is missing or in use by another app.') + btn('Try again', 'camStart');
+    case 'denied': return note('Camera is off', 'Allow it in your browser settings, or tap the board.') + btn('Try again', 'camStart') + hand;
+    case 'insecure': return note('Needs https', 'The camera only works on an https address. Tap the board instead.') + hand;
+    case 'unavailable': return note('No camera', 'It is missing or in use by another app. Tap the board instead.') + btn('Try again', 'camStart') + hand;
     case 'granted': break;
-    default: return note('Starting the camera', 'Allow access when your phone asks.');
+    default: return note('Starting', 'Allow the camera when your phone asks.');
   }
-  if (q?.t === 'confirm') return note('Is this right?', 'The dart is close to a wire or partly hidden.') + `<button class="yes" data-act="accept" data-v="${q.d.s}" aria-label="Yes, ${spoken(q.d.s)}">${q.d.s}</button><div class="alts">${q.d.alternatives.map(s => `<button data-act="accept" data-v="${s}" aria-label="${spoken(s)}">${s}</button>`).join('')}</div>` + other;
-  if (q?.t === 'unreadable') return note('Couldn’t read that dart', 'Something changed on the board, but the dart isn’t clear.') + btn('Look again', 'retry') + other;
-  if (q?.t === 'missing') return note(q.n === 1 ? 'One dart missing' : `${q.n} darts missing`, 'The board is empty, but this visit isn’t complete.') + btn(q.n === 1 ? 'It missed the board' : 'They missed the board', 'misses') + other;
-  if (q?.t === 'pull') return note('Pull your darts', 'Scoring continues when the board is empty.') + btn('Board is empty', 'empty') + btn('Undo last dart', 'undo');
+  if (q?.t === 'confirm') return `<h2>Is this right?</h2><button class="yes" data-act="accept" data-v="${q.d.s}" aria-label="Yes, ${spoken(q.d.s)}">${q.d.s}</button><div class="alts">${q.d.alternatives.map(s => `<button data-act="accept" data-v="${s}" aria-label="${spoken(s)}">${s}</button>`).join('')}</div><p>Or tap the board.</p>`;
+  if (q?.t === 'unreadable') return note('Where is it?', 'That dart isn’t clear. Tap the board.') + btn('Look again', 'retry') + miss;
+  if (q?.t === 'missing') return note(q.n === 1 ? '1 dart missing' : `${q.n} darts missing`, 'Tap where it landed.') + btn(q.n === 1 ? 'It missed' : 'They missed', 'misses') + undo;
+  if (q?.t === 'pull') return note('Pull your darts', 'Next up when the board is empty.') + btn('It’s empty', 'empty') + undo;
   switch (camera.status) {
-    case 'searching': return note('Looking for your board', 'Keep the whole board in view, upright and well lit.') + btn('Align by hand', 'aim');
-    case 'lost': return note('Board lost', 'The phone or board moved. Point it back at an empty board.') + btn('Align by hand', 'aim');
-    case 'settling': return note('Keep it still', 'Taking a picture of the empty board.');
-    case 'moving': return note('Hold on', 'Waiting for a clear view of the board.');
+    case 'searching': return note('Finding your board', 'Show all of it, with the 20 on top.') + view + hand;
+    case 'lost': return note('Board lost', 'Point the phone at the empty board again.') + view + hand;
+    case 'settling': return note('Keep it still', 'Looking at the empty board.') + view;
+    case 'moving': return note('Hold on', 'Waiting for a clear view.') + view + undo;
   }
-  return note('Throw', 'Darts are scored as they land. Tap a dart above to correct it.') + btn('Undo last dart', 'undo');
+  return `<h2 class="won">Throw</h2><p>Darts land here by themselves.</p>` + view + undo;
 }
 
 // MARK: Aiming the camera
@@ -296,15 +315,14 @@ const ACTIONS = {
   drop: () => { sheet.close(); session.stop(); db.active = null; save(); go('home'); },
   sound: () => { db.sound = !db.sound; setSound(db.sound); save(); render(); },
   input: v => { db.input = v; session.q = null; session.pull = false; save(); if (v === 'camera') camera.start(); else camera.stop(); render(); },
-  ring: v => { ring = ring === v ? '' : v; if (sheet.className === 'enter') drawEnter(); else render(); },
-  dart: v => { ring = ''; if (sheet.open) sheet.close(); session.enter(v); },
+  ring: v => { ring = ring === v ? '' : v; render(); },
+  dart: v => { ring = ''; session.enter(v); },
   board: (v, k, ev, el) => { const p = tapped($('svg', el), ev); session.enter(segmentAt(p), p); },
   undo: () => session.undo(),
   fix: v => { ring = ''; session.correcting = session.correcting === +v ? null : +v; render(); },
   fixCancel: () => { session.correcting = null; ring = ''; render(); },
   accept: v => { if (session.q?.d) session.accept(v, session.q.d); },
   retry: () => session.retry(), misses: () => session.fillMisses(), empty: () => session.boardEmpty(),
-  other: () => { ring = ''; drawEnter(); },
   camStart: () => camera.start(), aim: openAim, close: () => sheet.close(),
   search: () => camera.searchAgain(),
   hand: () => {
@@ -388,7 +406,6 @@ document.addEventListener('change', async ev => {
   input.value = '';
 });
 
-const drawEnter = () => openSheet('enter', `<h2>Where did it land?</h2>${pad(false)}<button class="secondary" data-act="close">Cancel</button>`);
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]');
   if (!b || b.disabled) return;

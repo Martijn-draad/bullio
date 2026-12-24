@@ -1,6 +1,6 @@
 // Runs one match: feeds darts from any source into the rules and turns events into sound,
 // announcements and bot reactions. Port of MatchSession.
-import { complete, statsOf, legsToWin } from './core.js';
+import { complete, statsOf, legsToWin, centerOf } from './core.js';
 import { BotBrain, botBy } from './bots.js';
 import { camera } from './camera.js';
 import { play, call } from './sound.js';
@@ -11,7 +11,7 @@ export class Session {
     this.e = match; this.h = hooks; // {render, save, finish, input}
     this.brains = match.m.players.map(p => p.bot ? new BotBrain(botBy(p.bot)) : null);
     this.bot = this.brains.find(Boolean)?.bot ?? null;
-    Object.assign(this, { moment: null, mood: 'neutral', line: null, throwing: false, q: null, botDarts: [], correcting: null, pull: false, waiting: [], removedWhileAsking: false, run: 0 });
+    Object.assign(this, { moment: null, mood: 'neutral', line: null, throwing: false, q: null, botDarts: [], landed: [], out: false, correcting: null, pull: false, waiting: [], removedWhileAsking: false, run: 0 });
     camera.onevent = e => this.vision(e);
   }
   get botTurn() { return !this.e.finished && !!this.brains[this.e.player]; }
@@ -28,7 +28,7 @@ export class Session {
     const answers = this.asking;
     this.q = null;
     this.apply({ s, p });
-    if (answers) this.continueReading();
+    if (answers) this.continueReading(); else if (this.out) this.askMissing();
     this.render();
   }
   correct(i, dart) {
@@ -41,7 +41,7 @@ export class Session {
   undo() {
     if (!this.e.canUndo) return;
     this.cancel();
-    Object.assign(this, { correcting: null, q: null, waiting: [], pull: false, removedWhileAsking: false, moment: null, botDarts: [] });
+    Object.assign(this, { correcting: null, q: null, waiting: [], pull: false, removedWhileAsking: false, out: false, moment: null, botDarts: [] });
     // Bot darts are taken back together, so undo always returns to a person's dart.
     while (this.e.canUndo && this.brains[this.e.lastThrown.player]) this.e.undo();
     this.e.undo();
@@ -55,7 +55,11 @@ export class Session {
   }
   ended(ev) {
     this.present(ev);
-    if (this.h.input() === 'camera') { this.pull = true; this.waiting = []; this.q = { t: 'pull' }; }
+    this.landed = this.e.lastThrown?.darts.map(d => d.p ?? (d.s === 'Miss' ? null : centerOf(d.s))) ?? [];
+    // Only wait for an empty board when the camera can see it and there are darts in it.
+    const reads = this.h.input() === 'camera' && camera.stream && !['searching', 'lost'].includes(camera.status), out = this.out;
+    this.out = false;
+    if (reads && !out) { this.pull = true; this.waiting = []; this.q = { t: 'pull' }; }
   }
   after() {
     this.h.save();
@@ -130,7 +134,7 @@ export class Session {
     } else return;
     this.render();
   }
-  askMissing() { const n = this.e.visit.darts.length; if (!this.botTurn && n > 0 && n < 3) this.q = { t: 'missing', n: 3 - n }; }
+  askMissing() { const n = this.e.visit.darts.length; if (!this.botTurn && n > 0 && n < 3) this.out = true, this.q = { t: 'missing', n: 3 - n }; }
   consider(d) {
     if (d.level === 'high') this.accept(d.s, d);
     else this.q = d.confidence < .2 ? { t: 'unreadable' } : { t: 'confirm', d };
@@ -145,7 +149,7 @@ export class Session {
     if (this.removedWhileAsking) { this.removedWhileAsking = false; this.askMissing(); }
   }
   accept(s, d) {
-    this.q = null;
+    this.q = null; this.out = false;
     this.apply({ s, p: s === d.s ? d.p : undefined });
     this.continueReading();
     this.render();

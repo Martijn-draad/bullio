@@ -72,28 +72,35 @@ table { border-collapse: collapse; width: 100%; font-size: 15px; } th, td { padd
 @keyframes pop { from { transform: scale(.7); opacity: 0; } }
 #dock { height: 316px; flex: none; display: flex; flex-direction: column; gap: 8px; }
 #tabs { display: flex; flex: none; } #tabs button { flex: 1; min-height: 42px; display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; } #tabs .icon { width: 18px; height: 18px; } #tabs [aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
-#pane, #cam { flex: 1; min-height: 0; } #cam { display: flex; gap: 14px; }
-.window { position: relative; width: 146px; flex: none; border-radius: 16px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line); margin: 2px; } .window.ready { box-shadow: 0 0 0 2px var(--accent); }
+#pane, #cam { flex: 1; min-height: 0; } 
+/* Camera mode: the board is the interface, the camera films behind it up to the edges of the screen. */
+#cam { position: relative; display: flex; gap: 14px; align-items: center; margin: 0 -12px calc(-6px - env(safe-area-inset-bottom)); padding: 0 12px calc(6px + env(safe-area-inset-bottom)); overflow: hidden; }
+#cam video { object-fit: cover; opacity: 0; transition: opacity .5s; mask-image: linear-gradient(transparent, #000 22%); -webkit-mask-image: linear-gradient(transparent, #000 22%); } #cam.live video { opacity: .32; }
+#cam.live video.placed { opacity: .75; inset: auto; object-fit: fill; --fade: linear-gradient(90deg, transparent, #000 14%, #000 80%, transparent); mask-image: var(--fade); -webkit-mask-image: var(--fade); }
+#cam::after { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--bg), transparent 16%), linear-gradient(270deg, var(--bg) 110px, transparent 210px); pointer-events: none; }
+#cam > .tap, #cam > #panel { position: relative; z-index: 1; } #cam .board { opacity: .5; transition: opacity .3s; } #cam.ready .board, #cam .tap:enabled .board { opacity: .9; } #cam:not(.live) .tap:enabled .board { opacity: 1; }
+#cam .dart:last-child circle { animation: land .35s cubic-bezier(.2, 1.3, .4, 1); transform-box: fill-box; transform-origin: center; } @keyframes land { from { transform: scale(3.2); opacity: 0; } }
+
 video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } .rings { position: absolute; inset: 0; width: 100%; height: 100%; } .rings path { fill: none; stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 video.grab { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
-#panel { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; } #panel p { font-size: 14px; color: var(--muted); line-height: 1.3; }
-button.small, .alts button { min-height: 44px; border-radius: 12px; background: var(--raised); font-weight: 600; font-size: 15px; } .yes { min-height: 52px; border-radius: 14px; background: var(--accent); color: var(--on); font-size: 38px; } .alts { display: flex; gap: 6px; } .alts button { flex: 1; font: 750 26px Score; }
+#panel { width: 118px; flex: none; display: flex; flex-direction: column; gap: 8px; } #panel h2 { font-size: 28px; } #panel p { font-size: 14px; line-height: 1.3; }
+button.small, .alts button { min-height: 44px; border-radius: 12px; background: var(--raised); font-weight: 600; font-size: 15px; } .yes { min-height: 52px; border-radius: 14px; background: var(--accent); color: var(--on); font-size: 38px; } .alts { display: flex; gap: 6px; } .alts button { flex: 1; font: 750 26px Score; display: grid; place-items: center; } .alts .small { font: 600 15px -apple-system, system-ui, sans-serif; }
 .pad, .keys, .mult, .last { display: grid; gap: 6px; } .pad { height: 100%; grid-template-rows: 1fr 3.2fr 1fr; } .mult { grid-template-columns: 1fr 1fr; } .keys { grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(3, 1fr); } .last { grid-auto-flow: column; grid-auto-columns: 1fr; }
 .pad button { border-radius: 12px; background: var(--surface); font-size: 28px; font-weight: 750; min-height: 40px; display: grid; place-items: center; } .pad .mult button { background: var(--raised); font-size: 17px; font-weight: 600; } .pad .mult [aria-pressed=true] { background: var(--accent); color: var(--on); } .ringed .keys, .ringed .last { color: var(--accent); } .pad :disabled { opacity: .35; }
 .fixhead { display: flex; justify-content: space-between; align-items: center; height: 40px; } .fixhead button { color: var(--accent); font-weight: 600; min-height: 40px; } .fixhead + .pad { height: calc(100% - 40px); }
-.boardin { display: flex; gap: 8px; align-items: flex-end; height: 100%; } .tap { flex: 1; height: 100%; min-width: 0; } .tap:active { opacity: 1 !important; } .boardin div { display: grid; gap: 8px; } .boardin div button { width: 62px; height: 48px; border-radius: 12px; background: var(--surface); display: grid; place-items: center; font-weight: 600; }
+.tap { flex: 1; height: 100%; min-width: 0; } .tap:active { opacity: 1 !important; }
 .stage { display: flex; gap: 14px; height: 100%; align-items: center; } .stage .board { flex: 1; min-width: 0; } .actor { width: 118px; flex: none; text-align: center; } .actor img { width: 118px; height: 118px; border-bottom: 1px solid var(--line); display: block; margin-bottom: 8px; }
 .actor q { display: block; quotes: none; background: var(--text); color: var(--bg); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; font-weight: 600; line-height: 1.25; }
 
 dialog { border: 0; padding: 18px 18px calc(env(safe-area-inset-bottom) + 18px); background: var(--bg); color: var(--text); width: 100%; max-width: 480px; margin: auto auto 0; border-radius: 24px 24px 0 0; } dialog::backdrop { background: #000000a6; }
-dialog[open] { display: grid; gap: 12px; } dialog p { color: var(--muted); font-size: 15px; } dialog .pad { height: 310px; }
+dialog[open] { display: grid; gap: 12px; } dialog p { color: var(--muted); font-size: 15px; }
 dialog.aim { height: 100dvh; max-height: none; border-radius: 0; padding-top: calc(env(safe-area-inset-top) + 14px); grid-template-rows: auto 1fr auto; touch-action: none; }
 #aimhead { display: flex; justify-content: space-between; gap: 10px; } #aimfoot { display: flex; gap: 10px; } #aimfoot button { flex: 1; width: auto; } .picture { position: relative; min-height: 0; background: var(--surface); border-radius: 20px; overflow: hidden; }
 .rings [data-h] circle { fill: none; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; } .rings [data-h] .grip { fill: #bdf23a40; stroke: none; } .rings text { font-family: Score; font-weight: 800; fill: var(--accent); text-anchor: middle; }
 
 @media (max-height: 700px) {
   #app.match { gap: 6px; } #dock { height: 286px; } .panel:not(.active) { height: 58px; padding: 0 16px; justify-content: center; } .panel:not(.active) .mid { display: none; } .panel:not(.active) .mini { display: block; margin-right: 10px; }
-  .panel.active { padding: 8px 16px 10px; } .active .side i:nth-of-type(n+2) { display: none; } .window { width: 126px; }
+  .panel.active { padding: 8px 16px 10px; } .active .side i:nth-of-type(n+2) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 
@@ -108,3 +115,4 @@ form { display: grid; gap: 14px; margin-top: 8px; } .field em { font: 400 14px -
 dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; touch-action: none; cursor: grab; } dialog input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 @media (max-height: 700px) { .hello h1 { font-size: 56px; } .crew { width: 80%; margin: 0 auto; } }
 .hero .even { display: grid; } .even span { grid-area: 1 / 1; } .even [aria-hidden] { visibility: hidden; }
+@media (max-height: 600px) { .active .side i { display: none; } .active .side strong { font-size: 26px; } }
