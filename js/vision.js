@@ -53,6 +53,19 @@ function cameraPosition(c) {
   const z = Math.abs(dot(r3, tt)) / (s * Math.sqrt(s));
   return z > 200 ? { x: -dot(r1, tt) / n1, y: -dot(r2, tt) / n2, z } : null;
 }
+/** What keeps the phone from reading darts well where it stands: 'cut', 'far', 'side', 'front', or null when it stands well.
+ *  The limits come from test/accuracy-all.sh with CAM: steeper than about 48 degrees or smaller than this, more darts go wrong. */
+export function placement(c) {
+  const at = (r, a) => { const p = polar(r, a); return apply(c.h, p.x, p.y); }, o = apply(c.h, 0, 0);
+  let size = 0;
+  for (let a = 0; a < 360; a += 30) {
+    const [x, y] = at(185, a), [u, v] = at(R.d1, a);
+    if (!(x > 2 && y > 2 && x < c.w - 2 && y < c.height - 2)) return 'cut';
+    size += Math.hypot(u - o[0], v - o[1]) / 12;
+  }
+  const cam = cameraPosition(c), off = cam ? Math.atan2(Math.hypot(cam.x, cam.y), cam.z) * 180 / Math.PI : 20;
+  return off > 48 ? 'side' : size / R.d1 < .55 ? 'far' : off < 8 ? 'front' : null;
+}
 /** How a typical dart at `tip` stretches from point to flight in the flattened view, in mm. */
 function apparentDart(c, tip, length = 145) {
   if (c.cam === undefined) c.cam = cameraPosition(c);
@@ -449,8 +462,8 @@ const smooth = (r, o) => {
   return o;
 };
 /** How much every spot changed. A shadow makes all colours darker by the same share, so it hardly counts:
- *  what stays is how much the colour itself differs. */
-function difference(a, b) {
+ *  what stays is how much the colour itself differs. `plain` counts shadows as well. */
+function difference(a, b, plain = false) {
   const planes = a.length === A ? [0] : [A, 2 * A, 3 * A], raw = new Float32Array(A), d = planes.map(p => {
     const g = medianRatio(a, b, p);
     for (let i = 0; i < A; i++) raw[i] = b[i + p] - a[i + p] * g;
@@ -462,7 +475,7 @@ function difference(a, b) {
     if (!a[i]) continue;
     const x = dr[i], y = dg[i], z = db[i], full = Math.max(Math.abs(.299 * x + .587 * y + .114 * z), .75 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
     const r = a[i + A] * gr, g = a[i + 2 * A] * gg, l = a[i + 3 * A] * gb, k = 1 + (x * r + y * g + z * l) / (r * r + g * g + l * l + 1);
-    if (k >= 1 || k < .2) { out[i] = full; continue; }
+    if (plain || k >= 1 || k < .2) { out[i] = full; continue; }
     const rest = Math.max(Math.abs(x - (k - 1) * r), Math.abs(y - (k - 1) * g), Math.abs(z - (k - 1) * l)), t = Math.min(1, (k - .2) / .12);
     out[i] = full * (1 - t) + Math.min(full, rest) * t;
   }
@@ -474,14 +487,23 @@ const thresholdOf = diff => {
   sample.sort((a, b) => a - b);
   return Math.min(26, Math.max(11, 6 + 5 * (sample.length ? sample[sample.length >> 1] : 1)));
 };
+const WIDER = 5;
 /** Where darts already are: everything that differs from the empty board, a little wider. */
 export function occupied(empty, view) {
   const diff = difference(align(empty, view), view), t = thresholdOf(diff), m = new Uint8Array(A);
-  for (let y = 3; y < N - 3; y++) for (let x = 3; x < N - 3; x++) if (diff[y * N + x] > t) for (let v = -3; v <= 3; v++) m.fill(1, (y + v) * N + x - 3, (y + v) * N + x + 4);
-  return { m, diff };
+  for (let y = WIDER; y < N - WIDER; y++) for (let x = WIDER; x < N - WIDER; x++) if (diff[y * N + x] > t) for (let v = -WIDER; v <= WIDER; v++) m.fill(1, (y + v) * N + x - WIDER, (y + v) * N + x + WIDER + 1);
+  return { m, empty, view };
 }
 function blob(pixels) { let x = 0, y = 0; for (const i of pixels) { x += i % N; y += (i / N) | 0; } return { pixels, cx: x / pixels.length, cy: y / pixels.length }; }
 
+/** Every dart that was in the board is gone, although the board isn't empty: a new visit has started. */
+export function replaced(known, view) {
+  const old = known.all ??= difference(align(known.empty, known.view), known.view, true), t = thresholdOf(old);
+  known.spots ??= components(old.map(v => +(v > t)), N, N, 140);
+  if (!known.spots.length) return false;
+  const same = difference(align(known.view, view), view, true);
+  return known.spots.every(({ pixels }) => { let was = 0, moved = 0; for (const i of pixels) { was += old[i]; moved += same[i]; } return moved > .5 * was; });
+}
 /** Compares the board before and after. Returns {t:'none'|'unreadable'|'obstructed'|'nudged'} or {t:'darts', darts}.
  *  `known`: where darts already are. A dart that is pushed aside or falls out is not a new one. */
 export function boardChange(before, after, c, known = null) {
@@ -490,18 +512,33 @@ export function boardChange(before, after, c, known = null) {
   for (let i = 0; i < diff.length; i++) if (diff[i] > threshold) { mask[i] = 1; changed++; }
   if (changed / (N * N * Math.PI / 4) > .16) return { t: 'obstructed' };
   // Dark barrels vanish against black beds, so one dart often shows up as several pieces.
-  const pieces = components(mask, N, N, 10).map(b => blob(b.pixels)).sort((a, b) => b.pixels.length - a.pixels.length);
-  const largest = pieces[0]?.pixels.length ?? 0, darts = [];
-  if (largest < 140) return { t: 'none' };
-  let debris = false, nudged = false;
+  const all = components(mask, N, N, 10).map(b => blob(b.pixels)).sort((a, b) => b.pixels.length - a.pixels.length);
+  // What happens on top of a dart that was there already is that dart moving, when something else changed as well.
+  const inside = p => { let n = 0; for (const i of p.pixels) n += known.m[i]; return n > .8 * p.pixels.length; };
+  let pieces = known ? all.filter(p => !inside(p)) : all;
+  const darts = [];
+  // A new dart right in front of another one hardly shows outside it, but always a little. One that only moved does not.
+  if (known && (pieces[0]?.pixels.length ?? 0) < 140) { let n = 0; for (const p of all) for (const i of p.pixels) n += !known.m[i]; if (n >= 60) pieces = all; }
+  if ((all[0]?.pixels.length ?? 0) < 140) return { t: 'none' };
+  const largest = pieces[0]?.pixels.length ?? 0;
+  let debris = false, pulled = false, bare = null;
+  if (largest < 140) return { t: 'nudged' };
   while (pieces.length && pieces[0].pixels.length >= Math.max(140, Math.floor(largest / 4)) && darts.length < 3) {
     let group = pieces.shift(), i;
     while ((i = pieces.findIndex(p => belongs(p, group, c))) >= 0) group = blob(group.pixels.concat(pieces.splice(i, 1)[0].pixels));
-    if (known) { let n = 0; for (const i of group.pixels) n += known.m[i]; if (n > .75 * group.pixels.length) { nudged = true; continue; } }
-    const d = readDart(group.pixels, diff, threshold, pieces.reduce((t, p) => t + p.pixels.length, 0), c);
-    if (d) darts.push(d); else debris = true;
+    // Where a dart was and the empty board shows again, it was pulled out.
+    if (known) {
+      const old = known.all ??= difference(align(known.empty, known.view), known.view, true), now = bare ??= difference(align(known.empty, after), after, true); let was = 0, is = 0;
+      for (const i of group.pixels) { was += old[i]; is += now[i]; }
+      if (was > threshold * group.pixels.length * .6 && is < .5 * was) { pulled = true; continue; }
+    }
+    const d = readDart(group.pixels, diff, threshold, pieces.reduce((t, p) => t + p.pixels.length, 0), c, known);
+    if (!d) { debris = true; continue; }
+    // Two points on one spot at the same moment: one dart, seen in two parts.
+    const twin = darts.findIndex(o => Math.hypot(o.p.x - d.p.x, o.p.y - d.p.y) < 12);
+    if (twin < 0) darts.push(d); else if (d.confidence > darts[twin].confidence) darts[twin] = d;
   }
-  return darts.length ? { t: 'darts', darts } : { t: debris ? 'unreadable' : nudged ? 'nudged' : 'none' };
+  return darts.length ? { t: 'darts', darts } : { t: debris ? 'unreadable' : pulled ? 'nudged' : 'none' };
 }
 function belongs(p, g, c) {
   const dx = p.cx - g.cx, dy = p.cy - g.cy, mm = Math.hypot(dx, dy) / PPM;
@@ -513,7 +550,102 @@ function belongs(p, g, c) {
   if (mm < 14) return true;
   return Math.abs(dx * -e.y - dy * e.x) / Math.max(1, size) / PPM < 6 + mm * (size < 40 ? .9 : .42);
 }
-function readDart(pixels, diff, threshold, clutter, c) {
+/** Searches the straight line that a whole dart makes: point, barrel and stem stand out from what is beside them.
+ *  Adds up the signal along the line, so a faint steel point counts even when single pixels drown in the noise.
+ *  (ux, uy) points from tip to flight. */
+function axis(diff, mx, my, ux, uy, spread, tipward, tailward, noise, known, cam, flight) {
+  const floor = 1.2 + .3 * noise;
+  const at = (x, y) => { const X = Math.round(x), Y = Math.round(y); return X >= 0 && Y >= 0 && X < N && Y < N ? diff[Y * N + X] * (known && known.m[Y * N + X] ? .6 : 1) : 0; };
+  const run = (px, py, vx, vy, steps, sign, step = 1, want = null, skip = 0) => {
+    let sum = 0, best = want === null ? 0 : -1e9, end = 0;
+    for (let k = 0; k < steps; k += step) {
+      const x = px + sign * k * vx, y = py + sign * k * vy;
+      if (k < skip) continue;
+      const mid = (at(x, y) * 2 + at(x - vy, y + vx) + at(x + vy, y - vx)) / 4, side = (at(x - vy * 9, y + vx * 9) + at(x + vy * 9, y - vx * 9)) / 2;
+      sum += (Math.max(-3, Math.min(7, mid - .8 * side)) - floor) * step;
+      const score = want === null ? sum : sum - 40 * ((k - want) / 30) ** 2;
+      if (score > best) { best = score; end = k; }
+    }
+    return [best, end];
+  };
+  // The flight shows where the back of the dart is. A dart is about 15 cm, so that tells roughly where its point must be.
+  const expected = (px, py, vx, vy, tail) => {
+    if (!cam) return null;
+    const q = toBoard(px + tail * vx, py + tail * vy), k = 1 - 150 / cam.z;
+    if (Math.hypot(q.x, q.y) > 176) return null;
+    const x = (cam.x + (q.x - cam.x) * k + RADIUS) * PPM, y = (RADIUS - (cam.y + (q.y - cam.y) * k - 15)) * PPM;
+    return Math.max(0, (px - x) * vx + (py - y) * vy);
+  };
+  let top = { score: -1e9 };
+  const look = (a0, o0, da, na, d0, no, step) => {
+    for (let i = -na; i <= na; i++) for (let j = -no; j <= no; j++) {
+      const a = a0 + i * da, o = o0 + j * d0, vx = ux * Math.cos(a) - uy * Math.sin(a), vy = ux * Math.sin(a) + uy * Math.cos(a), px = mx - vy * o, py = my + vx * o;
+      const [b, tail] = run(px, py, vx, vy, tailward, 1, step), want = expected(px, py, vx, vy, tail), [t, reach] = run(px, py, vx, vy, tipward, -1, step, want);
+      // The fins of the flight are straight lines as well, in other directions. So the line must run through the middle of
+      // the flight, and what lies outside the flight decides which way it goes.
+      let fit = 0;
+      if (flight) {
+        const fx = flight.x - px, fy = flight.y - py, away = Math.abs(fy * vx - fx * vy), skip = flight.r - (fx * vx + fy * vy);
+        fit = 3 * run(px, py, vx, vy, tipward, -1, step, null, skip)[0] - 6 * Math.max(0, away - 5);
+      }
+      const sum = t + b + fit - 40 * (a / spread) ** 2;
+      if (sum > top.score) top = { score: sum, a, o, vx, vy, px, py, reach, tail, want };
+    }
+  };
+  look(0, 0, .05, Math.ceil(spread / .05), 2, 8, 2);
+  look(top.a, top.o, .0125, 4, .5, 4, 1);
+  // Then exactly over the thin front part, between pixels.
+  const fine = (x, y) => {
+    if (!(x >= 0 && y >= 0 && x < N - 1 && y < N - 1)) return 0;
+    const X = x | 0, Y = y | 0, u = x - X, v = y - Y, i = Y * N + X;
+    return Math.min(30, diff[i]) * (1 - u) * (1 - v) + Math.min(30, diff[i + 1]) * u * (1 - v) + Math.min(30, diff[i + N]) * (1 - u) * v + Math.min(30, diff[i + N + 1]) * u * v;
+  };
+  for (let round = 0; round < 2; round++) {
+    const { px, py, vx, vy, reach } = top, tx = px - reach * vx, ty = py - reach * vy, back = Math.min(60, reach + top.tail);
+    let best = -1, a = 0, b = 0;
+    for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) {
+      const o0 = i * .5, o1 = j * .5; let sum = 0;
+      for (let k = 1; k < back; k += 1.5) {
+        const o = o0 + (o1 - o0) * k / back, x = tx + k * vx - vy * o, y = ty + k * vy + vx * o;
+        sum += 2 * fine(x, y) + fine(x - vy * 1.2, y + vx * 1.2) + fine(x + vy * 1.2, y - vx * 1.2) - 2 * (fine(x - vy * 6, y + vx * 6) + fine(x + vy * 6, y - vx * 6)) * .5;
+      }
+      sum -= (Math.abs(i) + Math.abs(j)) * .01;
+      if (sum > best) { best = sum; a = o0; b = o1; }
+    }
+    const x0 = tx - vy * a, y0 = ty + vx * a, x1 = tx + back * vx - vy * b, y1 = ty + back * vy + vx * b, l = Math.hypot(x1 - x0, y1 - y0);
+    top.vx = (x1 - x0) / l; top.vy = (y1 - y0) / l; top.px = x0 + reach * top.vx; top.py = y0 + reach * top.vy;
+    // Where along this line does the point end? Starts in the middle of the dart, so nothing behind it matters.
+    let s = 0, high = -1e9;
+    for (let k = 0; k < tipward; k += .5) {
+      const x = top.px - k * top.vx, y = top.py - k * top.vy, side = (fine(x - top.vy * 7, y + top.vx * 7) + fine(x + top.vy * 7, y - top.vx * 7)) / 2;
+      s += Math.max(-4, Math.min(10, (2 * fine(x, y) + fine(x - top.vy, y + top.vx) + fine(x + top.vy, y - top.vx)) / 4 - .8 * side)) - 1.2 - .5 * noise;
+      const v = s - (top.want === null ? 0 : 20 * ((k - top.want) / 30) ** 2);
+      if (v > high) { high = v; top.reach = k; }
+    }
+  }
+  return top;
+}
+const BEYOND = 3.5; // blur makes a point look this much longer, in pixels of the flattened view
+/** The middle of the flight: the place where the changed pixels lie closest together. Null when no part is that wide. */
+function flightOf(pixels) {
+  const r = 21, cell = new Map(), key = (x, y) => y * 1000 + x;
+  for (const i of pixels) { const k = key((i % N) / 6 | 0, (i / N | 0) / 6 | 0); cell.set(k, (cell.get(k) ?? 0) + 1); }
+  let top = 0, x = 0, y = 0;
+  for (const k of cell.keys()) {
+    const cx = k % 1000, cy = k / 1000 | 0; let n = 0;
+    for (let v = -4; v <= 4; v++) for (let u = -4; u <= 4; u++) if (u * u + v * v <= 18) n += cell.get(key(cx + u, cy + v)) ?? 0;
+    if (n > top) { top = n; x = cx * 6 + 3; y = cy * 6 + 3; }
+  }
+  let n = 0;
+  for (let round = 0; round < 4; round++) {
+    let sx = 0, sy = 0; n = 0;
+    for (const i of pixels) { const px = i % N, py = i / N | 0; if ((px - x) ** 2 + (py - y) ** 2 < r * r) { sx += px; sy += py; n++; } }
+    if (!n) return null;
+    x = sx / n; y = sy / n;
+  }
+  return n > .3 * Math.PI * r * r ? { x, y, r: 28 } : null;
+}
+function readDart(pixels, diff, threshold, clutter, c, known) {
   const count = pixels.length, { cx: mx, cy: my } = blob(pixels);
   const px = pixels.map(i => i % N - mx), py = pixels.map(i => ((i / N) | 0) - my);
   let xx = 0, xy = 0, yy = 0;
@@ -533,30 +665,14 @@ function readDart(pixels, diff, threshold, clutter, c) {
   if (e) { const size = Math.hypot(e.x, e.y); if (size > 1) leanVote = (e.x * ux - e.y * uy) / size * Math.min(1, size / 45); }
   const vote = widthVote + 2 * leanVote;
   if (vote < 0) { ux = -ux; uy = -uy; } // now +u points from tip to flight
-  // Fit the line on the front part only, where flights cannot pull it aside.
-  const front = vote < 0 ? -hi : lo, nose = [];
-  for (let i = 0; i < count; i++) if (px[i] * ux + py[i] * uy < front + length * .55) nose.push(i);
-  let nx = 0, ny = 0, a = 0, b = 0, d = 0;
-  for (const i of nose) { nx += px[i]; ny += py[i]; }
-  nx /= nose.length; ny /= nose.length;
-  for (const i of nose) { const x = px[i] - nx, y = py[i] - ny; a += x * x; b += x * y; d += y * y; }
-  const na = .5 * Math.atan2(2 * b, a - d);
-  let vx = Math.cos(na), vy = Math.sin(na);
-  if (vx * ux + vy * uy < 0) { vx = -vx; vy = -vy; }
-  if (vx * ux + vy * uy < .8) { vx = ux; vy = uy; }
-  // Walk forward along the line. The steel point is thin, so accept a weaker signal here.
-  let s = Infinity, gap = 0, run = 0;
-  for (const i of nose) s = Math.min(s, (px[i] - nx) * vx + (py[i] - ny) * vy);
-  let reach = s;
-  while (gap < 16) {
-    s -= .5;
-    const x = mx + nx + s * vx, y = my + ny + s * vy;
-    let peak = 0;
-    for (const o of [-1, 0, 1]) { const q = diff[Math.round(y + o * vx) * N + Math.round(x - o * vy)]; if (q > peak) peak = q; }
-    run = peak > threshold * .6 ? run + 1 : 0;
-    if (run >= 3) { reach = s; gap = 0; } else gap += .5;
-  }
-  const p = toBoard(mx + nx + (reach + 2.6) * vx, my + ny + (reach + 2.6) * vy);
+  // The camera's place tells which way a dart must lean here. It may hang a little to every side.
+  const size = e ? Math.hypot(e.x, e.y) : 0;
+  let gx = ux, gy = uy, spread = .35;
+  if (size > 30) { const ex = e.x / size, ey = -e.y / size; if (ex * ux + ey * uy < .97 || length < size * PPM * .6) { gx = ex; gy = ey; } spread = Math.atan2(26, size) + .08; }
+  const far = Math.max(length, size * PPM) + 25;
+  const line = axis(diff, mx, my, gx, gy, spread, far, far, (threshold - 6) / 5, known, c.cam, flightOf(pixels));
+  if (line.score < 60) return null;
+  const p = toBoard(line.px - (line.reach - BEYOND) * line.vx, line.py - (line.reach - BEYOND) * line.vy);
   if (!(Math.hypot(p.x, p.y) < RADIUS)) return null;
   let shape = 1;
   if (elongation < 2.2) shape *= .45; else if (elongation < 3.2) shape *= .8;
@@ -566,7 +682,7 @@ function readDart(pixels, diff, threshold, clutter, c) {
   // Much shorter than a dart can look from here: part of it, maybe the tip, is hidden.
   const ex = apparentDart(c, p);
   if (ex) {
-    const visible = (hi - lo + Math.max(0, lo - reach)) / PPM, expected = Math.hypot(ex.x, ex.y);
+    const visible = (line.reach + line.tail) / PPM, expected = Math.hypot(ex.x, ex.y);
     if (visible < expected * .5) shape *= .4; else if (visible < expected * .68) shape *= .7;
   }
   if (clutter > .6 * count) shape *= .7;
@@ -600,11 +716,16 @@ export class Pipeline {
     }
     // Until the first empty picture is taken the phone may still be moving into place.
     if (!this.reference) { const e = this.follow(f); if (e) return e; }
-    const view = this.rectify(f), last = this.previous;
+    const last = this.previous; let view = this.rectify(f);
     this.previous = view;
     if (!last) return [];
     if (moved(last, view)) { this.still = 0; this.shaken = true; this.status = this.reference ? 'moving' : 'settling'; return []; }
-    if (++this.still < 3) return [];
+    // Averaged over the still pictures the noise drops, and the thin steel point stands out.
+    this.calm = mix(this.still ? this.calm : last, view, 1 / Math.min(12, ++this.still + 1));
+    if (this.still < 3) return [];
+    // Nothing moves: after the first good look, looking again now and then is enough.
+    if (this.reference && this.still > 6 && this.still % 5) return [];
+    view = this.calm;
     if (!this.reference) { this.reference = this.empty = view; this.status = 'ready'; return []; }
     if (!this.fresh && this.ignoring && boardChange(this.ignoring, view, c).t === 'none') { this.status = 'ready'; return []; }
     // Everything looks a little different from the new place, so go on from this picture.
@@ -621,6 +742,10 @@ export class Pipeline {
     const change = boardChange(this.reference, view, c, this.darts && !this.shifted ? this.taken : null);
     if (this.shaken && change.t !== 'none') { this.shaken = false; const e = this.follow(f); if (e) return e; }
     if (change.t !== 'none' && this.removed(view)) return this.clear(view);
+    if (change.t !== 'none' && change.t !== 'obstructed' && this.darts && !this.shifted && replaced(this.taken, view)) {
+      const empty = this.empty, fresh = boardChange(empty, view, c);
+      if (fresh.t === 'darts') { const e = this.clear(empty); this.reference = view; this.darts = fresh.darts.length; return [...e, ...fresh.darts.map(d => ({ t: 'dart', d }))]; }
+    }
     if (change.t !== 'obstructed') { this.blocked = 0; this.status = 'ready'; }
     switch (change.t) {
       case 'none': this.ignoring = null; this.blend(view); return this.check(f);
@@ -657,8 +782,7 @@ export class Pipeline {
   lose(status = 'lost') { this.forget(); this.status = status; return [{ t: 'lost' }]; }
   /** Follows slow light changes. */
   blend(view) {
-    const r = this.reference.slice();
-    for (let i = 0; i < r.length; i++) r[i] += (view[i] - r[i]) * .05;
+    const r = mix(this.reference, view, .05);
     if (this.taken?.of === this.reference) this.taken.of = r;
     this.reference = r;
     if (!this.darts) this.empty = r;
@@ -671,6 +795,7 @@ export class Pipeline {
     return boardQuality(this.cal, f) < this.cal.quality * .5 ? this.lose() : [];
   }
 }
+function mix(a, b, share) { const o = new Float32Array(a.length); for (let i = 0; i < o.length; i++) o[i] = a[i] + (b[i] - a[i]) * share; return o; }
 /** Compares 3x3 averages instead of single pixels, so sensor noise in dim rooms is not seen as movement. */
 function moved(a, b) {
   let n = 0, total = 0;

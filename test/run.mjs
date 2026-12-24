@@ -1,7 +1,7 @@
 // node test/run.mjs
 import assert from 'node:assert/strict';
 import { Match, route, value, isDouble, segmentAt, centerOf, polar } from '../js/core.js';
-import { Pipeline, detectBoard, inverse, apply, reading } from '../js/vision.js';
+import { Pipeline, detectBoard, inverse, apply, reading, placement, homography } from '../js/vision.js';
 import { Scene, rng } from './scene.js';
 let n = 0; const ok = (name, f) => { f(); n++; console.log('ok', name); };
 const set = (o = {}) => ({ start: 501, out: 'double', legs: 1, sets: 1, first: 0, ...o });
@@ -60,6 +60,24 @@ ok('a bumped phone keeps the score going', () => {
   b.darts.push({ tip: centerOf('T18') }); assert.deepEqual(feed(p, b).map(e => e.d?.s), ['T18']);
   b.darts = []; assert.deepEqual(feed(p, b).map(e => e.t), ['removed']);
   const c = new Scene({ cam: [440, -130, 1210], darts: [{ tip: centerOf('5') }] }); assert.deepEqual(feed(p, c, 10).map(e => e.d?.s ?? e.t), ['found', 'unreadable']);
+});
+ok('shadows and pulled darts do not count', () => {
+  for (const lamp of [[.3, -.6, .5], [-.4, -.4, .5]]) {
+    const s = new Scene({ lamp }), p = new Pipeline(); feed(p, s);
+    for (const seg of ['T20', '7', 'D13']) { s.darts.push({ tip: centerOf(seg) }); assert.deepEqual(feed(p, s).map(e => e.d?.s), [seg]); }
+    while (s.darts.length) { s.darts.shift(); assert.deepEqual(feed(p, s, 6).map(e => e.d?.s ?? e.t), s.darts.length ? [] : ['removed']); }
+  }
+});
+ok('a new visit starts without an empty board in view', () => {
+  const s = new Scene(), p = new Pipeline(); feed(p, s);
+  for (const seg of ['13', '5', 'T19']) { s.darts.push({ tip: centerOf(seg) }); feed(p, s); }
+  s.darts = [{ tip: centerOf('16') }]; assert.deepEqual(feed(p, s, 6).map(e => e.d?.s ?? e.t), ['removed', '16']);
+});
+ok('advice on where to put the phone', () => {
+  for (const [want, o] of [[null, {}], ['side', { cam: [1300, -200, 900] }], ['front', { cam: [30, -60, 1250] }], ['far', { cam: [700, -200, 2600] }], ['cut', { focal: 2800 }]]) {
+    const s = new Scene(o), h = homography([0, 90, 180, 270].map(a => polar(170, a)), [0, 90, 180, 270].map(a => { const p = polar(170, a); return s.project(p.x, p.y, 0); }));
+    assert.equal(placement({ h, w: s.width, height: s.height }), want);
+  }
 });
 ok('the player can point out the 20', () => {
   const p = new Pipeline(), s = new Scene(); feed(p, s); p.turn(4); feed(p, s);

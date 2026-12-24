@@ -1,6 +1,6 @@
 import { Match, value, spoken, left, sum, complete, scored, statsOf, legsToWin, segmentAt, centerOf, polar, R } from './core.js';
 import { BOTS, STYLE, botBy } from './bots.js';
-import { HANDLES, apply, fromHandles, inverse } from './vision.js';
+import { HANDLES, apply, fromHandles, inverse, placement } from './vision.js';
 import { camera } from './camera.js';
 import { Session } from './session.js';
 import { boardSVG, tapped } from './board.js';
@@ -116,16 +116,17 @@ function home() {
   <h2>Challenge a bot</h2>
   <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><b class="title">${b.name}</b><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}</div>
   <h2>Your numbers</h2>
-  ${h.length ? `<div class="numbers">${[[one(me.avg), 'Average'], [me.chances ? Math.round(me.outs / me.chances * 100) + '%' : '–', 'Checkout'], [me.n180, '180s']].map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>` : '<p class="soft">Play a match and your average, checkouts and 180s appear here.</p>'}
-  ${h.length ? `<h2>Recent matches</h2>${h.slice(0, 8).map(m => {
+  <div class="numbers">${[[one(me.avg), 'Average'], [me.chances ? Math.round(me.outs / me.chances * 100) + '%' : '–', 'Checkout'], [me.n180, '180s']].map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>
+  <dl class="facts">${[['Highest visit', me.best || '–'], ['Highest checkout', me.bestOut || '–'], ['Visits of 100+', me.n100], ['Matches played', h.length], ['Matches won', h.filter(m => m.players[1] && m.winner === 0).length]].map(([t, n]) => `<div><dt>${t}</dt><dd>${n}</dd></div>`).join('')}</dl>
+  <h2>Recent matches</h2>${h.length ? h.slice(0, 8).map(m => {
     const o = m.players[1], won = m.winner === 0;
     return `<div class="row">${o ? faceOf(o, 1) : faceOf(m.players[0], 0)}<span><b>${esc(o?.name ?? 'Practice')}</b><small>${m.settings.start}, ${new Date(m.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small></span><span class="end"><strong class="${won ? 'won' : ''}">${o ? m.score.join('–') : one(m.stats[0].avg)}</strong><small>${o ? `${won ? 'Won' : 'Lost'}, avg ${one(m.stats[0].avg)}` : 'average'}</small></span></div>`;
-  }).join('')}` : ''}</div>`;
+  }).join('') : '<p class="soft">Your results show up here after the first one.</p>'}</div>`;
 }
 function totals() {
-  const t = { points: 0, darts: 0, outs: 0, chances: 0, n180: 0 };
-  for (const m of db.history) for (const k in t) t[k] += m.stats[0][k];
-  return { ...t, avg: t.darts ? t.points * 3 / t.darts : null };
+  const t = { points: 0, darts: 0, outs: 0, chances: 0, n180: 0, n100: 0 }, high = { best: 0, bestOut: 0 };
+  for (const { stats: [s] } of db.history) { for (const k in t) t[k] += s[k] ?? 0; for (const k in high) high[k] = Math.max(high[k], s[k] ?? 0); }
+  return { ...t, ...high, avg: t.darts ? t.points * 3 / t.darts : null };
 }
 /** A length both ways: "First to 3 legs" is the same match as "Best of 5 legs". */
 function length(n, unit) {
@@ -284,6 +285,10 @@ function cameraPanel() {
 
 // MARK: Aiming the camera
 let handles = null, dragging = null;
+const PLACE = {
+  cut: 'The board is partly out of the picture. Move the phone back a little.', far: 'Move the phone closer, about 1 to 1.5 metres from the board.',
+  side: 'The phone is too far to the side. Move it more to the front.', front: 'Move the phone a little to one side, so flights don’t hide the points.',
+};
 function drawRings(svg, cal) {
   const { w, h } = camera.size;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -308,7 +313,7 @@ function renderAim() {
   if (!sheet.open || sheet.className !== 'aim') return;
   const video = $('video', sheet), found = !!camera.cal;
   if (video.srcObject !== camera.stream) { video.srcObject = camera.stream; video.play().catch(() => {}); }
-  put($('#aimhead'), `<div><h2>${handles ? 'Drag the four dots' : found ? 'Board found' : 'Looking for your board'}</h2><p>${handles ? 'Place each dot on the outer wire of the double ring, at the middle of its number.' : found ? 'Is the 20 somewhere else? Tap it. Remove all darts before you start.' : 'Show the whole board, the numbers too. From the side is fine.'}</p></div><button class="iconbtn" data-act="close" aria-label="Close">${icon('x')}</button>`);
+  put($('#aimhead'), `<div><h2>${handles ? 'Drag the four dots' : found ? 'Board found' : 'Looking for your board'}</h2><p>${handles ? 'Place each dot on the outer wire of the double ring, at the middle of its number.' : found ? `${PLACE[placement(camera.cal)] ?? 'The phone stands well.'} Is the 20 somewhere else? Tap it. Remove all darts before you start.` : 'Show the whole board, the numbers too. From the side is fine.'}</p></div><button class="iconbtn" data-act="close" aria-label="Close">${icon('x')}</button>`);
   put($('#aimfoot'), handles ? '<button class="secondary" data-act="handCancel">Cancel</button><button class="primary" data-act="handUse">Use this</button>'
     : found ? '<button class="secondary" data-act="search">Search again</button><button class="primary" data-act="close">Looks good</button>' : '<button class="secondary" data-act="hand">Align by hand</button>');
   drawRings($('.rings', sheet), handles ? fromHandles(handles, camera.size.w, camera.size.h) ?? camera.cal : camera.cal);

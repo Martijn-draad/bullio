@@ -55,6 +55,8 @@ small { display: block; font-size: 13px; color: var(--muted); }
 .bots.cards button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 1px 0 #ffffff24, inset 0 0 0 1px #ffffff0f; }
 .name { position: absolute; inset: auto 14px 12px; display: flex; align-items: baseline; gap: 3px; text-align: left; } .name strong { font-size: 24px; white-space: nowrap; } .name .title { flex: 1; font-size: 17px; white-space: nowrap; }
 .numbers { display: flex; gap: 40px; } .numbers strong { font-size: 60px; }
+.facts { margin: 14px 0 0; } .facts div { display: flex; justify-content: space-between; padding: 12px 0; } .facts div + div { border-top: 1px solid var(--line); }
+.facts dt { color: var(--muted); } .facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .choice { position: relative; display: flex; gap: 4px; padding: 4px; background: var(--well); border-radius: 17px; }
 .choice button { flex: 1 1 0; min-width: 0; min-height: 46px; border-radius: 13px; color: var(--muted); font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; }
 .choice button { position: relative; transition: color .2s; } .choice [aria-pressed=true] { color: var(--text); }
