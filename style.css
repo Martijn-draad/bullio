@@ -63,7 +63,7 @@ small { display: block; font-size: 13px; color: var(--muted); }
 table { border-collapse: collapse; width: 100%; font-size: 15px; } th, td { padding: 10px 0; text-align: right; border-bottom: 1px solid var(--line); } tbody th { text-align: left; font-weight: 400; color: var(--muted); } td { font: 700 28px/1 Score; }
 
 #app.match { height: 100dvh; max-width: 480px; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column; gap: 8px; padding: env(safe-area-inset-top) 12px calc(env(safe-area-inset-bottom) + 6px); }
-#top { display: flex; align-items: center; justify-content: space-between; text-align: center; flex: none; } #top b { font-size: 15px; }
+#top { display: flex; align-items: center; text-align: center; flex: none; } #top > div { flex: 1; min-width: 0; } #top .mark { box-sizing: content-box; width: 38px; height: 38px; padding-left: 50px; } #top b { font-size: 15px; }
 #score { position: relative; flex: 1; min-height: 0; } #panels { height: 100%; display: flex; flex-direction: column; gap: 8px; }
 .panel { border-radius: 28px; padding: 10px 16px 6px; display: flex; flex-direction: column; min-height: 0; flex: 0 0 138px; overflow: hidden; }
 /* The player at the oche stands in the light: a lit plate, and the score in the accent. */
@@ -125,7 +125,9 @@ dialog.aim { background: var(--bg); box-shadow: none; height: 100dvh; max-height
 .filebtn { position: relative; width: auto; min-height: 46px; padding: 0 22px; display: grid; place-items: center; cursor: pointer; } .filebtn input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0; } .filebtn:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
 form { display: grid; gap: 14px; margin-top: 8px; } .field em { font: 400 14px -apple-system, system-ui, sans-serif; color: var(--danger); } .field em:empty, .problem:empty { display: none; } .field [aria-invalid=true] { border-color: var(--danger); } .problem, dialog .problem { color: var(--danger); font-size: 15px; }
 .link { color: var(--accent); font-weight: 600; font-size: 15px; min-height: 44px; } .primary:disabled { opacity: .55; }
-.logo { display: flex; align-items: center; gap: 9px; margin-top: 10px; } .logo svg { width: 30px; } .logo strong { font-size: 40px; font-weight: 800; }
+.logo { display: block; width: 230px; height: auto; flex: none; align-self: flex-start; } .page > .iconbtn + .logo { margin-bottom: 14px; }
+.mark { width: 40px; height: 40px; flex: none; display: block; } .me .mark { width: 44px; height: 44px; margin-left: auto; }
+.bar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; } .bar .iconbtn { margin-left: -12px; } .bar .mark { margin-left: auto; }
 .hello { justify-content: flex-end; } .hello .logo { margin-bottom: auto; } .hello h1 { font-size: 82px; font-weight: 800; line-height: .9; letter-spacing: -.01em; } .hello .primary { margin-top: 10px; } .hello .fine { font-size: 13px; }
 .crew::before { content: ""; position: absolute; inset: -22% -18px 0; background: radial-gradient(closest-side, #ffffff1a, transparent); } .crew { position: relative; width: 100%; aspect-ratio: 1 / .74; border-bottom: 1px solid var(--line); } .crew img { position: absolute; width: 50%; bottom: 0; } .crew img:nth-child(1) { width: 46%; left: 12.5%; bottom: 36%; } .crew img:nth-child(2) { width: 46%; left: 41.5%; bottom: 36%; } .crew img:nth-child(3) { left: -4%; } .crew img:nth-child(4) { left: 54%; } .crew img:nth-child(5) { left: 25%; }
 dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; touch-action: none; cursor: grab; } dialog input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }

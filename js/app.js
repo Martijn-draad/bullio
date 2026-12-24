@@ -4,6 +4,7 @@ import { HANDLES, apply, fromHandles, inverse } from './vision.js';
 import { camera } from './camera.js';
 import { Session } from './session.js';
 import { boardSVG, tapped } from './board.js';
+import { LOGO, MARK } from './logo.js';
 import * as account from './account.js';
 import { load, Cropper } from './photo.js';
 import { setSound, unlock, play } from './sound.js';
@@ -43,7 +44,6 @@ const tallest = (bot, text) => BOTS.map(x => `<span${x === bot ? '' : ' aria-hid
 const initials = n => { const w = n.trim().split(/[\s_]+/).filter(Boolean).map(x => [...x]); return (w.length > 1 ? w[0][0] + w.at(-1)[0] : (w[0] ?? ['?']).slice(0, 2).join('')).toUpperCase(); };
 /** The first player is always the owner of this phone. */
 const faceOf = (p, i) => p.bot ? face(p.bot) : portrait(p.name, i === 0 ? db.me?.photo : null);
-const LOGO = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42.5" fill="none" stroke="var(--accent)" stroke-width="15" pathLength="100" stroke-dasharray="86 14" transform="rotate(-20 50 50)"/><circle cx="50" cy="50" r="17" fill="var(--accent)"/></svg>';
 const choice = (name, options, now) => `<div class="choice" role="group" data-key="${name}" style="--n:${options.length};--i:${options.findIndex(([v]) => String(v) === String(now))}">${options.map(([v, t]) => `<button data-act="set" data-k="${name}" data-v="${v}" aria-pressed="${String(v) === String(now)}">${esc(t)}</button>`).join('')}</div>`;
 
 let screen = 'home', session = null, result = null, ring = '', lastPlayer = null;
@@ -67,13 +67,15 @@ function render() {
 const GUEST = ['welcome', 'player', 'register', 'verify', 'signin', 'forgot', 'reset'];
 let draft = { ...db.me }, mail = '';
 const back = to => `<button class="iconbtn" data-act="go" data-v="${to}" aria-label="Back">${icon('back')}</button>`;
+/** Top of a screen inside the app: the mark sits in the right corner. */
+const bar = (left = '') => `<div class="bar">${left}${MARK}</div>`;
 const field = (name, label, attrs = '') => `<label class="field">${label}<input name="${name}" ${attrs}><em data-for="${name}" role="alert"></em></label>`;
-const form = (name, title, detail, fields, button, extra = '', from = 'welcome') => `<div class="page">${back(from)}<h1>${title}</h1><p class="soft">${detail}</p>
+const form = (name, title, detail, fields, button, extra = '', from = 'welcome') => `<div class="page">${from === 'home' ? bar(back(from)) : back(from) + LOGO}<h1>${title}</h1><p class="soft">${detail}</p>
   <form data-form="${name}" novalidate>${fields}<p class="problem" role="alert"></p><button class="primary">${button}</button></form>${extra}</div>`;
 const link = (t, act, v) => `<button class="link" data-act="${act}" data-v="${v}">${t}</button>`;
 const EMAIL = () => field('email', 'Email', `type="email" autocomplete="email" autocapitalize="none" inputmode="email" value="${esc(mail)}"`);
 const CODE = field('code', 'Code', 'inputmode="numeric" autocomplete="one-time-code" maxlength="10"');
-const welcome = () => `<div class="page hello"><div class="logo">${LOGO}<strong>BULLIO</strong></div>
+const welcome = () => `<div class="page hello">${LOGO}
   <div class="crew" aria-hidden="true">${['rascal-smug', 'hoot-smug', 'minx-smug', 'pip-happy', 'moe-smug'].map(k => `<img src="img/${k}.png" alt="">`).join('')}</div>
   <h1>Your board.<br>Your rivals.</h1><p class="soft">Play 501 against eight characters or a friend. Point your phone at the board and let it keep score.</p>
   ${account.hasBackend ? `<button class="primary" data-act="go" data-v="register">Create account</button><button class="secondary" data-act="go" data-v="signin">Sign in</button>${link('Play without an account', 'go', 'player')}`
@@ -94,7 +96,7 @@ function player() {
 function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
-  <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b></button>
+  <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
   <button class="play" data-act="go" data-v="setup"><strong>Play</strong><span>501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   <h2>Challenge a bot</h2>
@@ -116,7 +118,7 @@ function length(n, unit) {
   const w = (n + 1) / 2, say = (t, k) => `${t} ${k} ${unit}${k === 1 ? '' : 's'}`, both = [say('Best of', n), say('First to', w)];
   return db.setup.count === 'first' ? both.reverse() : both;
 }
-/** Switching between legs and sets keeps the number. A set is first to 3 legs unless you change it. */
+/** A match is played for legs or for sets. Switching keeps the number; a set is always first to 3 legs. */
 function playFor(unit) {
   const s = db.setup;
   if (unit === 'sets' && s.sets === 1) { s.sets = Math.min(13, Math.max(3, s.legs)); s.legs = 5; }
@@ -125,7 +127,7 @@ function playFor(unit) {
 function setup() {
   const s = db.setup, b = botBy(s.bot), other = s.mode === 'bot' ? b.name : db.friend || 'Friend';
   const step = (k, title, note, min, max) => `<div class="step"><span><b class="tick">${title}</b><small class="tick">${note}</small></span><button data-act="step" data-k="${k}" data-v="-2" ${s[k] <= min ? 'disabled' : ''} aria-label="Fewer ${k}">−</button><button data-act="step" data-k="${k}" data-v="2" ${s[k] >= max ? 'disabled' : ''} aria-label="More ${k}">+</button></div>`;
-  return `<div class="page"><button class="iconbtn" data-act="go" data-v="home" aria-label="Back">${icon('back')}</button>
+  return `<div class="page">${bar(back('home'))}
   ${choice('mode', [['bot', 'Bot'], ['friend', 'Friend'], ['practice', 'Practice']], s.mode)}
   ${s.mode === 'bot' ? `<div class="hero">${stand(b, 'smug')}<div><h1 data-key="${b.id}">${b.name}</h1><b class="won even">${tallest(b, x => `${x.avg} avg, ${STYLE[x.style]}`)}</b><p class="even">${tallest(b, x => x.tagline)}</p></div></div>
   <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}">${face(x.id)}<b>${x.avg}</b></button>`).join('')}</div>` : ''}
@@ -136,7 +138,6 @@ function setup() {
   ${choice('count', [['first', 'First to'], ['best', 'Best of']], s.count ?? 'best')}
   ${s.sets > 1 ? step('sets', ...length(s.sets, 'set'), 3, 13) : step('legs', ...length(s.legs, 'leg'), 1, 21)}
   ${choice('unit', [['legs', 'Legs'], ['sets', 'Sets']], s.sets > 1 ? 'sets' : 'legs')}
-  ${s.sets > 1 ? step('legs', ...length(s.legs, 'leg'), 1, 21).replace('</small>', ' in every set</small>') : ''}
   <h3>Who throws first</h3>${choice('first', [[0, 'You'], [1, other], ['random', 'Random']], s.first)}`}
   <h3>Scoring</h3>${choice('input', [['camera', 'Camera'], ['pad', 'By hand']], db.input === 'camera' ? 'camera' : 'pad')}
   <p class="soft">${db.input === 'camera' ? 'Put the phone on a stand 1 to 1.5 metres from the board, a little to one side. You can switch during the match.' : 'Tap each dart on the pad. You can switch during the match.'}</p>
@@ -145,7 +146,7 @@ function setup() {
 function resultScreen() {
   const m = result, solo = m.players.length === 1, w = m.winner, bot = m.players.find(p => p.bot);
   const rows = [['Average', s => one(s.avg)], ['Best visit', s => s.best], ['100 and up', s => s.n100], ['180s', s => s.n180], ['Best finish', s => s.bestOut || '–']];
-  return `<div class="page">${bot ? `<img class="bust" src="img/${bot.bot}-${w === 0 ? 'sad' : 'happy'}.png" alt="">` : ''}
+  return `<div class="page">${bar()}${bot ? `<img class="bust" src="img/${bot.bot}-${w === 0 ? 'sad' : 'happy'}.png" alt="">` : ''}
   <h1 class="huge">${solo ? 'Leg done' : w === 0 ? 'You won' : `${esc(m.players[w].name)} won`}</h1>
   ${solo ? '' : `<p class="final">${m.score.join('–')}</p>`}
   <table><thead><tr><th></th>${m.players.map(p => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([t, f]) => `<tr><th scope="row">${t}</th>${m.stats.map(s => `<td>${f(s)}</td>`).join('')}</tr>`).join('')}</tbody></table>
@@ -176,13 +177,13 @@ function startMatch() {
   const s = db.setup, players = [{ name: db.me.name }];
   if (s.mode === 'bot') players.push({ name: botBy(s.bot).name, bot: s.bot });
   if (s.mode === 'friend') players.push({ name: db.friend || 'Friend' });
-  const { start, out, legs, sets, first } = s, solo = s.mode === 'practice';
+  const { start, out, sets, first } = s, legs = sets > 1 ? 5 : s.legs, solo = s.mode === 'practice';
   openMatch(new Match({ start, out, legs: solo ? 1 : legs, sets: solo ? 1 : sets, first }, players));
 }
 function renderMatch() {
   const e = session.e, s = e.settings, solo = e.m.players.length === 1;
   const title = solo ? 'Practice' : s.sets > 1 ? `Set ${e.leg.set + 1}, leg ${e.leg.leg + 1}` : s.legs === 1 ? 'Single leg' : `Leg ${e.leg.leg + 1}, first to ${legsToWin(s)}`;
-  put($('#top'), `<button class="iconbtn" data-act="leave" aria-label="Leave match">${icon('x')}</button><div><b>${title}</b><small>${s.start}, ${s.out} out</small></div><button class="iconbtn" data-act="sound" aria-label="${db.sound ? 'Mute' : 'Turn sound on'}">${icon(db.sound ? 'sound' : 'mute')}</button>`);
+  put($('#top'), `<button class="iconbtn" data-act="leave" aria-label="Leave match">${icon('x')}</button><button class="iconbtn" data-act="sound" aria-label="${db.sound ? 'Mute' : 'Turn sound on'}">${icon(db.sound ? 'sound' : 'mute')}</button><div><b>${title}</b><small>${s.start}, ${s.out} out</small></div>${MARK}`);
   put($('#panels'), e.m.players.map((_, i) => panel(i)).join(''));
   const m = session.moment;
   const shown = $('#moment').firstElementChild;
