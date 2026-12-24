@@ -10,7 +10,7 @@ export function leave(el, duration = 180) {
 }
 
 // MARK: Updating in place
-const key = n => n.nodeType !== 1 ? n.nodeName : [n.nodeName, n.id, n.dataset.key, n.dataset.act, n.dataset.act === 'go' ? '' : n.dataset.k, ['set', 'challenge', 'step'].includes(n.dataset.act) && n.dataset.k !== 'mode' ? n.dataset.v : '', n.getAttribute('class')?.split(' ')[0]].join('|');
+const key = n => n.nodeType !== 1 ? n.nodeName : [n.nodeName, n.id, n.dataset.key, n.dataset.act, n.dataset.act === 'go' ? '' : n.dataset.k, ['set', 'challenge', 'step', 'build'].includes(n.dataset.act) && n.dataset.k !== 'mode' ? n.dataset.v : '', n.getAttribute('class')?.split(' ')[0]].join('|');
 function morph(from, to, fresh) {
   if (from.nodeType !== 1) { if (from.data !== to.data) { from.data = to.data; if (from.parentElement?.closest('.tick')) enter(from.parentElement, 0, 220); } return; }
   for (const a of [...from.attributes]) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name);

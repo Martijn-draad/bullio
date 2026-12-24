@@ -1,7 +1,8 @@
 // node test/run.mjs
 import assert from 'node:assert/strict';
-import { Match, route, value, isDouble, segmentAt, centerOf, polar } from '../js/core.js';
+import { Match, statsOf, route, value, isDouble, segmentAt, centerOf, polar } from '../js/core.js';
 import { Pipeline, detectBoard, inverse, apply, reading, placement, homography } from '../js/vision.js';
+import { BotBrain, OWN, botBy, newOwn, ownBot } from '../js/bots.js';
 import { Scene, rng } from './scene.js';
 let n = 0; const ok = (name, f) => { f(); n++; console.log('ok', name); };
 const set = (o = {}) => ({ start: 501, out: 'double', legs: 1, sets: 1, first: 0, ...o });
@@ -24,6 +25,16 @@ ok('sets', () => {
   const m = new Match(set({ start: 40, legs: 1, sets: 3 }), ['a', 'b']);
   m.apply({ s: 'D20' }); assert(!m.finished); assert.equal(m.setsWon(0), 1); assert.equal(m.player, 1);
   for (let i = 0; i < 3; i++) m.apply({ s: 'Miss' }); m.apply({ s: 'D20' }); assert.equal(m.m.winner, 0);
+});
+ok('your own bot plays at his goal', () => {
+  for (const f of OWN.focus) for (const goal of [20, 55, 100]) {
+    const b = ownBot({ name: 'x', goal, focus: f.id, shirt: 'red' }); let darts = 0; const legs = goal < 40 ? 250 : 500, brain = new BotBrain(b);
+    for (let i = 0; i < legs; i++) { const m = new Match(set(), ['a']); while (!m.finished) m.apply(brain.throwDart(m)); darts += statsOf(m.m, 0).darts; }
+    const avg = 501 * 3 * legs / darts; assert(Math.abs(avg - goal) < goal * .07 + 1.2, `${b.id}: ${avg}`);
+    assert.equal(botBy(b.id).spread, b.spread);
+  }
+  for (const id of ['own-3-doubles-lime', 'own-55-magic-lime', 'own-55-doubles', 'own-57-doubles-lime', 'nobody']) assert.equal(botBy(id), undefined);
+  assert.equal(newOwn(43.2).goal, 50); assert.equal(newOwn(null).goal, 45); assert.equal(newOwn(140).goal, 100);
 });
 ok('board found within 2 mm', () => {
   for (const [x, y, light] of [[-700, 100, 1], [420, -340, .7], [0, -100, 1], [600, -200, .8]]) {

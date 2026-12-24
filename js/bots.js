@@ -2,9 +2,27 @@
 import { route, isOnDouble, isDouble, value, centerOf, segmentAt } from './core.js';
 
 import { BOTS } from './roster.js';
+import { OWN } from './own.js';
 export { BOTS };
 export const STYLE = { beginner: 'beginner', erratic: 'erratic', consistent: 'consistent', finisher: 'finisher', highScorer: 'high scorer', aggressive: 'aggressive', tactician: 'tactician', complete: 'complete' };
-export const botBy = id => BOTS.find(b => b.id === id);
+export const botBy = id => BOTS.find(b => b.id === id) ?? ownBy(id);
+
+// Your own bot. Port of OwnBot.swift: his id holds the goals, so a saved match can always go on.
+export { OWN };
+const near = v => Math.min(OWN.max, Math.max(OWN.min, Math.round(v / OWN.step) * OWN.step));
+export const isOwn = id => String(id).startsWith('own-');
+export const newOwn = avg => ({ name: OWN.name, goal: avg == null ? 45 : near(avg + 5), focus: 'doubles', shirt: 'lime' });
+export function ownBot({ name, goal, focus, shirt }) {
+  const { spreads, title, ...f } = OWN.focus.find(f => f.id === focus);
+  return { ...f, id: `own-${goal}-${focus}-${shirt}`, img: `coach-${shirt}`, name, avg: goal, note: `${goal} avg, ${title.toLowerCase()}`, spread: spreads[(goal - OWN.min) / OWN.step], lines: OWN.lines };
+}
+function ownBy(id) {
+  const [own, avg, focus, shirt, more] = String(id).split('-'), goal = +avg;
+  if (own !== 'own' || more != null || near(goal) !== goal || !OWN.focus.some(f => f.id === focus) || !OWN.shirts.some(s => s.id === shirt)) return;
+  return ownBot({ name: OWN.name, goal, focus, shirt });
+}
+/** The name of a bot's pictures. */
+export const imgOf = id => botBy(id)?.img ?? id;
 
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 

@@ -171,3 +171,13 @@ dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition-property: opacity, color, background-color !important; } dialog, ::backdrop { transition: none !important; } }
 /* On a wide screen the board also falls away at the sides. */
 @media (min-width: 600px) { .play::before, .film { --down: linear-gradient(#0000004d 40px, #000 130px, #000 52%, #0000004d 76%, transparent 97%); --side: linear-gradient(90deg, transparent, #000 22%, #000 88%, transparent); mask: var(--down), var(--side); mask-composite: intersect; -webkit-mask: var(--down), var(--side); -webkit-mask-composite: source-in; mask-composite: intersect; } }
+/* Your own bot */
+.own { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px; border-top: 1px solid #ffffff1a; }
+.own > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; text-align: left; }
+.own .tile { width: 64px; } .own .tile + span { min-width: 0; } .own b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; } .own small { display: block; margin-top: 2px; }
+.own .link { flex: none; margin: 0; padding: 0 4px; min-height: 44px; width: auto; }
+.own [aria-pressed=true] .tile { background: var(--accent); } .own [aria-pressed=true] .tile::before { inset: 2.5px; --c: 15px; }
+.jackets { display: flex; gap: 14px; margin-left: -6px; } .jackets button { width: 48px; height: 48px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: radial-gradient(circle closest-side, var(--jacket) 80%, transparent 82%); transition: border-color .2s; }
+.jackets [aria-pressed=true] { border-color: var(--text); }
+.own .icon { margin-left: auto; flex: none; color: var(--muted); }
+.choice[data-key=focus] button { font-size: clamp(13px, 3.8vw, 15px); padding: 0; } .cards [data-act=make] .title { font-size: 15px; }
