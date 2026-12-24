@@ -31,7 +31,9 @@ small { display: block; font-size: 13px; color: var(--muted); }
 .me { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 17px; }
 /* The board under its lamp. The picture runs to the edges and falls away into the page. */
 .play { position: relative; margin: -86px -18px 0; height: min(116vw, 540px); text-align: left; padding: 0 18px 6px; display: flex; flex-direction: column; justify-content: flex-end; }
-.play::before { content: ""; position: absolute; inset: 0; background: url(img/board-hero.jpg) 50% 0 / cover no-repeat; mask-image: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); -webkit-mask-image: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); animation: lamp 1.1s .1s var(--out) backwards; }
+.play::before, .film { content: ""; position: absolute; inset: 0; mask-image: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); -webkit-mask-image: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); }
+.play .film { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; pointer-events: none; } .play:has(.film)::before { display: none; }
+.play::before { background: url(img/board-hero.jpg) 50% 0 / cover no-repeat; animation: lamp 1.1s .1s var(--out) backwards; }
 @keyframes lamp { from { opacity: 0; scale: 1.05; filter: brightness(.3); } }
 .play::after { content: ""; position: absolute; right: 18px; bottom: 14px; width: 68px; height: 68px; border-radius: 50%; box-shadow: inset 0 1px #ffffff80, 0 14px 28px -8px #000; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6.8v10.4a.8.8 0 001.2.7l8.3-5.2a.8.8 0 000-1.4l-8.3-5.2a.8.8 0 00-1.2.7z' fill='%2310140a'/%3E%3C/svg%3E") 50% / 34px no-repeat, linear-gradient(color-mix(in srgb, var(--accent) 86%, #fff), var(--accent) 60%); }
 .play strong { font-size: 132px; font-weight: 800; line-height: .8; letter-spacing: -.01em; } .play span { font-weight: 500; font-size: 17px; margin-top: 16px; } .play > * { position: relative; }
@@ -40,16 +42,20 @@ small { display: block; font-size: 13px; color: var(--muted); }
 .resume { padding: 18px 0; margin-top: 8px; border-top: 1px solid var(--line); } .resume .icon { color: var(--accent); }
 .bots { display: flex; gap: 20px; overflow-x: auto; margin: 0 -18px; padding: 4px 18px; scrollbar-width: none; } .bots::-webkit-scrollbar { display: none; }
 .bots button { flex: none; text-align: center; font-size: 14px; } .bots .face { width: 84px; height: 84px; margin-bottom: 6px; }
-.stand { display: flex; align-items: flex-end; flex: none; padding: 14px 8px 0; transition: background-color .3s; } .stand img { width: 100%; height: auto; aspect-ratio: 1; display: block; }
-.bots.cards { gap: 14px; } .bots.cards button { width: 160px; } .bots.cards button, .hero { background: var(--surface); border-radius: 20px; overflow: hidden; position: relative; }
-.bots.cards button::after, .hero::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: inherit; pointer-events: none; }
-.name { display: flex; align-items: baseline; gap: 4px; padding: 10px 14px 12px; text-align: left; } .name strong { font-size: 28px; white-space: nowrap; } .name strong:first-child { flex: 1; }
+/* Bots stand in the dark, under the same lamp as the board. The name lies over the picture. */
+.stand { display: block; flex: none; } .stand img { width: 100%; height: auto; aspect-ratio: 1; display: block; }
+.bots.cards { gap: 14px; } .bots.cards button, .hero { --x: 50%; --r: 75% 60%; position: relative; border-radius: 20px; overflow: hidden; background: radial-gradient(var(--r) at var(--x) 35%, #5960678a, #59606700), linear-gradient(#24282c, #121416 80%); }
+.bots.cards button { width: 164px; height: 224px; } .cards .stand { position: absolute; top: 14px; left: -6px; right: -6px; }
+.cards .stand img { -webkit-mask: linear-gradient(#000 62%, #0000 98%); mask: linear-gradient(#000 62%, #0000 98%); }
+.cards .stand::after { content: ""; position: absolute; inset: 66px 0 -40px; background: linear-gradient(#0f111300, #0f1113dc 58%, #0f1113 82%); }
+.bots.cards button::after, .hero::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 1px 0 #ffffff24, inset 0 0 0 1px #ffffff0f; }
+.name { position: absolute; inset: auto 14px 12px; display: flex; align-items: baseline; gap: 3px; text-align: left; } .name strong { font-size: 24px; white-space: nowrap; } .name strong:first-child { flex: 1; font-size: 36px; }
 .bots.small .face { width: 60px; height: 60px; } .bots.small b { color: var(--muted); } .bots.small [aria-pressed=true] b { color: var(--accent); }
 .bots.small b { transition: color .2s; } .bots.small button::after { content: ""; display: block; height: 3px; border-radius: 2px; margin-top: 6px; background: var(--accent); transform: scaleX(0); transition: transform .3s var(--out); } .bots.small [aria-pressed=true]::after { transform: none; }
 .numbers { display: flex; gap: 40px; } .numbers strong { font-size: 60px; }
 /* The chosen bot stands on the bottom edge of his own card. */
-.hero { display: flex; align-items: stretch; gap: 16px; margin-top: 8px; }
-.hero .stand { width: clamp(124px, 42vw, 172px); } .hero img { animation: rise .42s var(--out); } @keyframes rise { from { translate: 0 14px; } }
+.hero { --x: 24%; --r: 46% 74%; display: flex; align-items: stretch; gap: 10px; margin-top: 8px; }
+.hero .stand { width: clamp(132px, 47vw, 186px); align-self: flex-end; margin: 12px 0 0 -6px; } .hero img { animation: rise .42s var(--out); } @keyframes rise { from { translate: 0 14px; } }
 .hero div { flex: 1; min-width: 0; align-self: center; padding: 16px 14px 16px 0; } .hero p { color: var(--muted); font-size: 15px; margin-top: 6px; } .hero b { display: block; font-size: 15px; line-height: 1.3; margin-top: 8px; }
 .hero .won { color: var(--text); } .hero h1 { font-size: clamp(36px, 11.5vw, 46px); }
 .hero + .bots { margin-top: 12px; margin-bottom: 10px; }
@@ -141,4 +147,4 @@ dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border
 } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition-property: opacity, color, background-color !important; } dialog, ::backdrop { transition: none !important; } }
 /* On a wide screen the board also falls away at the sides. */
-@media (min-width: 600px) { .play::before { --down: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); --side: linear-gradient(90deg, transparent, #000 22%, #000 88%, transparent); mask: var(--down), var(--side); mask-composite: intersect; -webkit-mask: var(--down), var(--side); -webkit-mask-composite: source-in; mask-composite: intersect; } }
+@media (min-width: 600px) { .play::before, .film { --down: linear-gradient(#000 52%, #0000004d 76%, transparent 97%); --side: linear-gradient(90deg, transparent, #000 22%, #000 88%, transparent); mask: var(--down), var(--side); mask-composite: intersect; -webkit-mask: var(--down), var(--side); -webkit-mask-composite: source-in; mask-composite: intersect; } }

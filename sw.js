@@ -3,6 +3,8 @@ const CACHE = 'bullio-1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
+  // Video is asked for in pieces, which only the server can answer. Offline the still picture stays.
+  if (e.request.headers.has('range')) return;
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

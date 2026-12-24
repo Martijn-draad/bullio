@@ -36,7 +36,7 @@ const ICON = {
 const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const face = key => `<img class="face" src="img/${key}.png" alt="">`;
 /** A bot on a plain field of his own colour. Same as BotStand.swift. */
-const stand = (b, mood) => `<span class="stand" style="background:${b.tint}"><img data-key="${b.id}" src="img/${b.id}-${mood}.png" alt=""></span>`;
+const stand = (b, mood) => `<span class="stand"><img data-key="${b.id}" src="img/${b.id}-${mood}.png" alt=""></span>`;
 /** Someone's photo, or the first letters of their name. */
 const portrait = (name, photo) => photo ? `<img class="face photo" src="${esc(photo)}" alt="">` : `<span class="face letters" aria-hidden="true"><svg viewBox="0 0 100 100"><text x="50" y="68">${esc(initials(name))}</text></svg></span>`;
 /** The chosen bot's text in the space of the longest one, so the card keeps its height. */
@@ -48,6 +48,7 @@ const choice = (name, options, now) => `<div class="choice" role="group" data-ke
 
 let screen = 'home', session = null, result = null, ring = '', lastPlayer = null;
 function go(name) {
+  if (screen === 'home' && name !== 'home') film = false;
   ghost(app);
   screen = name; app.html = null; app.innerHTML = ''; app.className = name;
   if (name !== 'match') { session?.stop(); session = null; wake(false); }
@@ -59,6 +60,7 @@ function render() {
   if (screen === 'match') return renderMatch();
   const old = $('.bots [aria-pressed=true]', app)?.dataset.v, first = app.html == null;
   put(app, ({ home, player, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
+  if (first) rollFilm($('.film', app));
   const row = $('.bots', app), chosen = $('.bots [aria-pressed=true]', app);
   if (chosen && (first || old !== chosen.dataset.v)) row.scrollTo({ left: row.scrollLeft + chosen.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - chosen.offsetWidth) / 2, behavior: first ? 'instant' : glide() });
 }
@@ -93,11 +95,20 @@ function player() {
     !db.me || !account.hasBackend ? '' : s ? `<button class="secondary" data-act="signOut">Sign out</button>${link('Delete account', 'askDelete', '')}` : `<h2>Take your matches with you</h2><p class="soft">With an account they follow you to every device.</p><button class="secondary" data-act="go" data-v="register">Create account</button>${link('Sign in', 'go', 'signin')}`, db.me ? 'home' : 'welcome');
 }
 
+// The first time after opening, a dart lands on the board behind Play. The film ends on the still picture.
+let film = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+function rollFilm(v) {
+  if (!v) return;
+  const still = () => { film = false; v.remove(); };
+  v.muted = true; v.onerror = still;
+  v.play().catch(still); // for example in low power mode
+  setTimeout(() => { if (!v.currentTime) still(); }, 3000);
+}
 function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
   <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
-  <button class="play" data-act="go" data-v="setup"><strong>Play</strong><span>501 against bots or friends</span></button>
+  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4" muted playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<strong>Play</strong><span>501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   <h2>Challenge a bot</h2>
   <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><strong>${b.name}</strong><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}</div>
