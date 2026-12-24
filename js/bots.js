@@ -7,20 +7,17 @@ export { BOTS };
 export const STYLE = { beginner: 'beginner', erratic: 'erratic', consistent: 'consistent', finisher: 'finisher', highScorer: 'high scorer', aggressive: 'aggressive', tactician: 'tactician', complete: 'complete' };
 export const botBy = id => BOTS.find(b => b.id === id) ?? ownBy(id);
 
-// Your own bot. Port of OwnBot.swift: his id holds the goals, so a saved match can always go on.
-export { OWN };
+// The Coach plays at the average you set. Port of OwnBot.swift: his id holds that average, so a saved match can always go on.
 const near = v => Math.min(OWN.max, Math.max(OWN.min, Math.round(v / OWN.step) * OWN.step));
 export const isOwn = id => String(id).startsWith('own-');
-export const newOwn = avg => ({ name: OWN.name, goal: avg == null ? 45 : near(avg + 5), focus: 'doubles', shirt: 'lime' });
-export function ownBot({ name, goal, focus, shirt }) {
-  const { spreads, title, ...f } = OWN.focus.find(f => f.id === focus);
-  return { ...f, id: `own-${goal}-${focus}-${shirt}`, img: `coach-${shirt}`, name, avg: goal, note: `${goal} avg, ${title.toLowerCase()}`, spread: spreads[(goal - OWN.min) / OWN.step], lines: OWN.lines };
-}
+export const coachAt = goal => ({ ...OWN.bot, id: `own-${goal}`, avg: goal, spread: OWN.spreads[(goal - OWN.min) / OWN.step] });
+/** Until you choose, he plays just above what you throw now. */
+export const firstGoal = avg => avg == null ? 45 : near(avg + 5);
 function ownBy(id) {
-  const [own, avg, focus, shirt, more] = String(id).split('-'), goal = +avg;
-  if (own !== 'own' || more != null || near(goal) !== goal || !OWN.focus.some(f => f.id === focus) || !OWN.shirts.some(s => s.id === shirt)) return;
-  return ownBot({ name: OWN.name, goal, focus, shirt });
+  const [own, avg] = String(id).split('-');
+  if (own === 'own' && near(+avg) === +avg) return coachAt(+avg);
 }
+export { OWN };
 /** The name of a bot's pictures. */
 export const imgOf = id => botBy(id)?.img ?? id;
 

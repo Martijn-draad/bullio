@@ -1,5 +1,5 @@
 import { Match, value, spoken, left, sum, complete, scored, statsOf, legsToWin, segmentAt, centerOf, polar, R } from './core.js';
-import { BOTS, OWN, STYLE, botBy, imgOf, isOwn, newOwn, ownBot } from './bots.js';
+import { BOTS, OWN, STYLE, botBy, coachAt, firstGoal, imgOf, isOwn } from './bots.js';
 import { HANDLES, apply, fromHandles, inverse, placement } from './vision.js';
 import { camera } from './camera.js';
 import { Session } from './session.js';
@@ -17,13 +17,14 @@ const one = n => n == null ? '–' : n.toFixed(1);
 
 // MARK: Storage. Everything stays on this phone.
 const KEY = 'bullio';
-const db = Object.assign({ me: null, own: null, friend: '', history: [], active: null, input: 'camera', sound: true, setup: { mode: 'bot', bot: 'otis', start: 501, out: 'double', legs: 3, sets: 1, first: 0 } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
+const db = Object.assign({ me: null, goal: null, friend: '', history: [], active: null, input: 'camera', sound: true, setup: { mode: 'bot', bot: 'otis', start: 501, out: 'double', legs: 3, sets: 1, first: 0 } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { console.warn('Could not save', e); } };
 if (db.input === 'board') db.input = 'camera'; // the board is part of the camera view now
+if (db.own) { db.goal = db.own.goal; delete db.own; } // the first version of the Coach
 setSound(db.sound);
 for (const m of db.history) m.id ??= 'web-' + m.at; // matches from before accounts
 // A bot can get a new name in an update; saved matches follow.
-for (const m of [db.active, ...db.history]) for (const p of m?.players ?? []) if (p.bot && !isOwn(p.bot)) p.name = botBy(p.bot)?.name ?? p.name;
+for (const m of [db.active, ...db.history]) for (const p of m?.players ?? []) if (p.bot) p.name = botBy(p.bot)?.name ?? p.name;
 
 // MARK: Pieces
 const ICON = {
@@ -47,11 +48,11 @@ const stand = (b, mood) => `<span class="stand"><img data-key="${b.id}" src="img
 /** Someone's photo, or the first letters of their name. */
 const portrait = (name, photo) => photo ? `<img class="face photo" src="${esc(photo)}" alt="">` : `<span class="face letters" aria-hidden="true"><svg viewBox="0 0 100 100"><text x="50" y="68">${esc(initials(name))}</text></svg></span>`;
 /** The chosen bot's text in the space of the longest one, so the bubble keeps its height. */
-const tallest = (bot, text, all = BOTS) => (all.includes(bot) ? all : [...all, bot]).map(x => `<span${x === bot ? '' : ' aria-hidden="true"'}>${text(x)}</span>`).join('');
+const tallest = (bot, text) => (isOwn(bot.id) ? [...BOTS, bot] : BOTS).map(x => `<span${x === bot ? '' : ' aria-hidden="true"'}>${text(x)}</span>`).join('');
 const initials = n => { const w = n.trim().split(/[\s_]+/).filter(Boolean).map(x => [...x]); return (w.length > 1 ? w[0][0] + w.at(-1)[0] : (w[0] ?? ['?']).slice(0, 2).join('')).toUpperCase(); };
 /** The first player is always the owner of this phone. */
 const faceOf = (p, i) => p.bot ? face(imgOf(p.bot)) : portrait(p.name, i === 0 ? db.me?.photo : null);
-const choice = (name, options, now, act = 'set') => `<div class="choice" role="group" data-key="${name}" style="--n:${options.length};--i:${options.findIndex(([v]) => String(v) === String(now))}">${options.map(([v, t]) => `<button data-act="${act}" data-k="${name}" data-v="${v}" aria-pressed="${String(v) === String(now)}">${esc(t)}</button>`).join('')}</div>`;
+const choice = (name, options, now) => `<div class="choice" role="group" data-key="${name}" style="--n:${options.length};--i:${options.findIndex(([v]) => String(v) === String(now))}">${options.map(([v, t]) => `<button data-act="set" data-k="${name}" data-v="${v}" aria-pressed="${String(v) === String(now)}">${esc(t)}</button>`).join('')}</div>`;
 
 let screen = 'home', session = null, result = null, ring = '', lastPlayer = null;
 function go(name) {
@@ -67,7 +68,7 @@ function render() {
   renderNav();
   if (screen === 'match') return renderMatch();
   const first = app.html == null;
-  put(app, ({ home, botlist, stats, player, setup, build, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
+  put(app, ({ home, botlist, stats, player, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
   if (first) rollFilm($('.film', app));
 }
 
@@ -131,7 +132,7 @@ function home() {
   <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?3" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   ${section('Challenge a bot', 'All bots', 'botlist')}
-  <div class="bots cards">${BOTS.map(botCard).join('')}${ownCard()}</div>
+  <div class="bots cards">${[...BOTS, coach()].map(botCard).join('')}</div>
   ${section('Recent matches', 'See all', 'stats')}${matches(h.slice(0, 3))}
   ${section('Your numbers', 'Statistics', 'stats')}
   ${numbers(me)}</div>`;
@@ -145,7 +146,7 @@ const matches = list => list.length ? list.map(m => {
   }).join('') : '<p class="soft">Your results show up here after the first one.</p>';
 /** Port of BotsView. */
 function botlist() {
-  return `<div class="page">${bar('<h1>Bots</h1>')}<div class="roster">${ownRow()}</div><div class="bots cards grid">${BOTS.map(botCard).join('')}</div></div>`;
+  return `<div class="page">${bar('<h1>Bots</h1>')}<div class="roster">${coachRow()}</div><div class="bots cards grid">${BOTS.map(botCard).join('')}</div></div>`;
 }
 /** Everything you threw, and every match. */
 function stats() {
@@ -172,34 +173,15 @@ function playFor(unit) {
   if (unit === 'legs' && s.sets > 1) { s.legs = s.sets; s.sets = 1; }
 }
 /** The chosen bot on the edge of the card, talking to you. */
-const hero = (b, all) => `<div class="hero"><img data-key="${b.img ?? b.id}" src="img/${b.img ?? b.id}-smug.png" alt=""><div><q class="even">${tallest(b, x => esc(x.welcome), all)}</q>
-  <h1 data-key="${isOwn(b.id) ? 'own' : b.id}" ${fit(b.name)}>${esc(b.name)}</h1><span class="soft">${b.note ?? `${b.avg} avg, ${STYLE[b.style]}`}</span></div></div>`;
-/** A long name gets smaller letters. */
-const fit = name => name.length > 7 ? `style="font-size:${Math.round(24 * 7.5 / name.length)}px"` : '';
-const chosen = () => { const id = db.setup.bot; return isOwn(id) ? (db.own ? ownBot(db.own) : BOTS[0]) : botBy(id) ?? BOTS[0]; };
-/** Your own bot, or the invitation to make one. While choosing (`now`) a tap selects him, elsewhere it challenges him. */
-function ownRow(now) {
-  const o = db.own && ownBot(db.own), b = o ?? ownBot(newOwn()), on = !!o && o.id === now?.id;
-  return `<div class="own"><button data-act="${!o ? 'make' : now ? 'set' : 'challenge'}" data-k="bot" data-v="${o ? o.id : ''}" ${o && now ? `aria-pressed="${on}"` : ''}><span class="tile"><img src="img/${b.img}-neutral.png" alt=""></span><span><b>${o ? esc(o.name) : 'Make your own bot'}</b><small>${o ? o.note : 'Set your goals, he plays to them'}</small></span>${o ? '' : icon('next')}</button>${o ? link('Change', 'make', '') : ''}</div>`;
-}
-function ownCard() {
-  const o = db.own && ownBot(db.own), b = o ?? ownBot(newOwn());
-  return `<button data-act="${o ? 'challenge' : 'make'}" data-v="${o ? o.id : ''}">${stand(b, 'neutral')}<span class="name">${o ? `<b class="title" ${o.name.length > 7 ? `style="font-size:${Math.round(17 * 7.5 / o.name.length)}px"` : ''}>${esc(o.name)}</b><strong>${o.avg}</strong><small>avg</small>` : '<b class="title">Make your own</b>'}</span></button>`;
-}
-let made = null, madeFrom = 'setup';
-/** Say what you want to reach and get the opponent that trains it. Port of OwnBotView. */
-function build() {
-  const o = made, b = ownBot({ ...o, name: o.name.trim() || OWN.name }), now = totals().avg;
-  const step = (by, sign, label, off) => `<button data-act="build" data-k="goal" data-v="${by}" ${off ? 'disabled' : ''} aria-label="${label}">${sign}</button>`;
-  return `<div class="page">${bar(back(madeFrom))}
-  <div class="roster">${hero(b, OWN.focus)}</div>
-  <h3>What do you want to average?</h3>
-  <div class="step"><span><b class="tick">${o.goal} average</b><small>${now == null ? 'He plays at this level' : `You throw ${one(now)} now`}</small></span>${step(-OWN.step, '−', 'Lower', o.goal <= OWN.min)}${step(OWN.step, '+', 'Higher', o.goal >= OWN.max)}</div>
-  <h3>What do you want to get better at?</h3>${choice('focus', OWN.focus.map(f => [f.id, f.title]), o.focus, 'build')}
-  <p class="soft even">${OWN.focus.map(f => `<span${f.id === o.focus ? '' : ' aria-hidden="true"'}>${f.detail}</span>`).join('')}</p>
-  <h3>Jacket</h3><div class="jackets">${OWN.shirts.map(s => `<button data-act="build" data-k="shirt" data-v="${s.id}" style="--jacket:${s.swatch}" aria-pressed="${s.id === o.shirt}" aria-label="${s.id}"></button>`).join('')}</div>
-  <h3>Name</h3><label class="field"><input id="botname" aria-label="Name" maxlength="${OWN.nameLength}" autocomplete="off" enterkeyhint="done" placeholder="${OWN.name}" value="${esc(o.name === OWN.name ? '' : o.name)}"></label>
-  <button class="primary" data-act="saveBot">Save bot</button></div>`;
+const hero = b => `<div class="hero"><img data-key="${b.img ?? b.id}" src="img/${b.img ?? b.id}-smug.png" alt=""><div><q class="even">${tallest(b, x => esc(x.welcome))}</q>
+  <h1 data-key="${b.img ?? b.id}">${b.name}</h1><span class="soft">${b.avg} avg, ${STYLE[b.style]}</span></div></div>`;
+/** The Coach plays at the average you set. */
+const coach = () => coachAt(db.goal ?? firstGoal(totals().avg));
+const chosen = () => isOwn(db.setup.bot) ? coach() : botBy(db.setup.bot) ?? BOTS[0];
+/** The Coach with minus and plus. While choosing (`now`) a tap selects him, elsewhere it challenges him. Port of CoachRow. */
+function coachRow(now) {
+  const c = coach(), on = isOwn(now?.id), step = (by, sign, label, off) => `<button class="round" data-act="goal" data-v="${by}" ${off ? 'disabled' : ''} aria-label="${label} average">${sign}</button>`;
+  return `<div class="own"><button data-act="${now ? 'set' : 'challenge'}" data-k="bot" data-v="own-" ${now ? `aria-pressed="${on}"` : ''}><span class="tile"><img src="img/${c.img}-neutral.png" alt=""></span><span><b>${c.name}</b><small class="tick">${c.avg} average</small></span></button>${step(-OWN.step, '−', 'Lower', c.avg <= OWN.min)}${step(OWN.step, '+', 'Higher', c.avg >= OWN.max)}</div>`;
 }
 function setup() {
   const s = db.setup, b = chosen(), other = s.mode === 'bot' ? b.name : db.friend || 'Friend';
@@ -207,7 +189,7 @@ function setup() {
   return `<div class="page">${bar(back(setupFrom))}
   ${choice('mode', [['bot', 'Bot'], ['friend', 'Friend'], ['practice', 'Practice']], s.mode)}
   ${s.mode === 'bot' ? `<div class="roster">${hero(b)}
-  <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}, ${x.avg} average"><span class="tile"><img class="face" src="img/${x.id}-neutral.png" alt=""></span><b>${x.avg}</b></button>`).join('')}</div>${ownRow(b)}</div>` : ''}
+  <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}, ${x.avg} average"><span class="tile"><img class="face" src="img/${x.id}-neutral.png" alt=""></span><b>${x.avg}</b></button>`).join('')}</div>${coachRow(b)}</div>` : ''}
   ${s.mode === 'friend' ? `<label class="field">Your friend’s name<input id="friend" maxlength="14" autocomplete="off" enterkeyhint="done" value="${esc(db.friend)}"></label>` : ''}
   <h3>Start score</h3>${choice('start', [[501, '501'], [301, '301'], [101, '101']], s.start)}
   <h3>Finish</h3>${choice('out', [['double', 'Double out'], ['single', 'Single out']], s.out)}
@@ -412,9 +394,7 @@ const ACTIONS = {
   deleteAccount: (v, k, ev, b) => busy(b, async () => { await account.deleteAccount(); sheet.close(); forget(); }),
   challenge: v => { db.setup.mode = 'bot'; db.setup.bot = v; save(); go('setup'); },
   set: (v, k) => { if (k === 'input') db.input = v; else if (k === 'unit') playFor(v); else db.setup[k] = /^\d+$/.test(v) ? +v : v; save(); render(); },
-  make: () => { made = { ...(db.own ?? newOwn(totals().avg)) }; madeFrom = screen; go('build'); },
-  build: (v, k) => { made[k] = k === 'goal' ? made.goal + +v : v; render(); },
-  saveBot: () => { db.own = { ...made, name: made.name.trim() || OWN.name }; db.setup.mode = 'bot'; db.setup.bot = ownBot(db.own).id; save(); go('setup'); },
+  goal: v => { db.goal = coach().avg + +v; if (screen === 'setup') db.setup.bot = 'own-'; save(); render(); },
   step: (v, k) => { db.setup[k] += +v; save(); render(); },
   start: startMatch,
   resume: () => openMatch(Match.from(db.active)),
@@ -464,7 +444,7 @@ async function pull() {
   save();
 }
 const sync = () => pull().then(() => { if (['home', 'botlist', 'stats'].includes(screen)) render(); }).catch(e => console.warn('Sync later:', e.message));
-function forget() { db.me = db.active = db.own = null; if (isOwn(db.setup.bot)) db.setup.bot = 'otis'; db.history = []; db.friend = ''; draft = {}; mail = ''; save(); go('welcome'); }
+function forget() { db.me = db.active = db.goal = null; if (isOwn(db.setup.bot)) db.setup.bot = 'otis'; db.history = []; db.friend = ''; draft = {}; mail = ''; save(); go('welcome'); }
 /** After signing in or up: matches of the player on this phone move to the account. */
 async function entered() {
   const p = await account.fetchProfile().catch(() => null), photo = draft.photo ?? p?.photo ?? db.me?.photo;
@@ -524,8 +504,7 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('input', e => { if (e.target.getAttribute('aria-invalid') === 'true') { e.target.removeAttribute('aria-invalid'); $('em', e.target.closest('.field')).textContent = ''; } if (e.target.name === 'name' || e.target.name === 'username') { draft.name = e.target.value; if (!draft.photo) refreshLetters(); } if (e.target.name === 'email') mail = e.target.value.trim(); if (e.target.id === 'friend') { db.friend = e.target.value.trim(); save(); } });
 const refreshLetters = () => { const t = $('.pick text', app); if (t) t.textContent = initials(draft.name || '?'); };
-document.addEventListener('input', e => { if (e.target.id === 'botname') { made.name = e.target.value; render(); } });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && ['friend', 'botname'].includes(e.target.id)) e.target.blur(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'friend') e.target.blur(); });
 
 // MARK: Phone. It is a scoreboard, so it must not fall asleep between visits.
 let lock = null, wantsLock = false;
@@ -540,7 +519,7 @@ navigator.serviceWorker?.register('sw.js').catch(() => {});
 // Development only: ?sim replaces the camera with a rendered board. Throw with sim.dart('T20'), sim.clear().
 if (new URLSearchParams(location.search).has('sim')) await import('../test/sim.js').then(m => m.install(camera));
 // The score font and the bots are there before the first screen, so nothing shifts when they arrive.
-for (const b of [...BOTS, ...(db.own ? [{ id: ownBot(db.own).img }] : [])]) new Image().src = `img/${b.id}-smug.png`;
+for (const b of [...BOTS, coach()]) new Image().src = `img/${imgOf(b.id)}-smug.png`;
 await Promise.race([Promise.all(['750 46px Score', '600 expanded 31px Title', 'italic 650 expanded 46px Title'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 800))]).catch(() => {});
 go('home');
 if (db.me) sync();
