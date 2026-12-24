@@ -59,7 +59,7 @@ export function ghost(app) {
   // A copy of a film is empty; the frame that was on screen takes its place.
   g.querySelectorAll('video').forEach((v, i) => {
     const from = films[i], c = document.createElement('canvas');
-    if (!v.classList.contains('film') || !from.videoWidth) return v.remove();
+    if (!v.classList.contains('film') || from.hidden || !from.videoWidth) return v.remove();
     c.className = 'film'; c.width = from.videoWidth; c.height = from.videoHeight; c.getContext('2d').drawImage(from, 0, 0); v.replaceWith(c);
   });
   app.after(g);
