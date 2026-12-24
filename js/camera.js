@@ -53,7 +53,8 @@ export const camera = {
   send(t) { worker.postMessage({ t }); },
   /** Compares from the current board on. The board must be empty. */
   restart() { this.send('restart'); },
-  retry() { this.send('retry'); },
+  /** The player entered the dart that couldn't be read. */
+  keep() { this.send('keep'); },
   searchAgain() { this.cal = null; this.status = 'searching'; this.send('anew'); this.onchange(); },
   /** The player tapped the real 20, this many beds clockwise from the found one. */
   turn(beds) { worker.postMessage({ t: 'turn', beds }); },

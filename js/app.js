@@ -203,7 +203,7 @@ function renderDock() {
     tap.disabled = !open; tap.setAttribute('aria-label', open ? 'Tap where the dart landed' : 'Darts on the board');
     // Between visits the board still shows the darts that have to come out.
     const darts = q?.t === 'pull' ? session.landed : e.visit.darts.map(where);
-    put(tap, boardSVG(q?.t === 'confirm' ? [...darts, q.d.p] : darts, q?.t === 'confirm' ? q.d.s : q?.t === 'pull' ? null : e.route(e.player)?.[0]));
+    put(tap, boardSVG(darts, q?.t === 'pull' ? null : e.route(e.player)?.[0]));
     placeFilm(video, $('svg', tap));
     return put($('#panel'), cameraPanel());
   }
@@ -219,7 +219,7 @@ function pad() {
   <div class="last">${key('Bull', 'Bull')}${key('Miss', 'Miss')}<button data-act="undo" aria-label="Undo last dart">${icon('undo')}</button></div></div>`;
 }
 const where = d => d.p ?? (d.s === 'Miss' ? null : centerOf(d.s));
-/** The board takes taps while the camera can't read or asks something, so no dart is counted twice. */
+/** The board takes taps while the camera can't read or gives a hint, so no dart is counted twice. */
 const tappable = () => !session.botTurn && (camera.access !== 'granted' || (session.q ? session.q.t !== 'pull' : ['searching', 'lost'].includes(camera.status)));
 /** Once the board is found, the filmed board lies exactly behind the drawn one. */
 function placeFilm(video, board) {
@@ -241,17 +241,16 @@ function cameraPanel() {
     case 'granted': break;
     default: return note('Starting', 'Allow the camera when your phone asks.');
   }
-  if (q?.t === 'confirm') return `<h2>Is this right?</h2><button class="yes" data-act="accept" data-v="${q.d.s}" aria-label="Yes, ${spoken(q.d.s)}">${q.d.s}</button><div class="alts">${q.d.alternatives.map(s => `<button data-act="accept" data-v="${s}" aria-label="${spoken(s)}">${s}</button>`).join('')}</div><p>Or tap the board.</p>`;
-  if (q?.t === 'unreadable') return note('Where is it?', 'That dart isn’t clear. Tap the board.') + btn('Look again', 'retry') + miss;
+  if (q?.t === 'tap') return note('Tap your dart', 'Where did it land? Or just throw on.') + hand;
   if (q?.t === 'missing') return note(q.n === 1 ? '1 dart missing' : `${q.n} darts missing`, 'Tap where it landed.') + btn(q.n === 1 ? 'It missed' : 'They missed', 'misses') + undo;
-  if (q?.t === 'pull') return note('Pull your darts', 'Next up when the board is empty.') + btn('It’s empty', 'empty') + undo;
+  if (q?.t === 'pull') return note('Pull your darts', 'The next turn starts by itself.') + btn('It’s empty', 'empty') + undo;
   switch (camera.status) {
     case 'searching': return note('Finding your board', 'Show all of it. From the side is fine.') + view + hand;
     case 'lost': return note('Board lost', 'Point the phone at the empty board again.') + view + hand;
     case 'settling': return note('Keep it still', 'Looking at the empty board.') + view;
     case 'moving': return note('Hold on', 'Waiting for a clear view.') + view + undo;
   }
-  return `<h2 class="won">Throw</h2><p>Darts land here by themselves.</p>` + view + undo;
+  return `<h2 class="won">Throw</h2><p>Darts land here by themselves.</p>` + view + hand;
 }
 
 // MARK: Aiming the camera
@@ -335,8 +334,7 @@ const ACTIONS = {
   undo: () => session.undo(),
   fix: v => { ring = ''; session.correcting = session.correcting === +v ? null : +v; render(); },
   fixCancel: () => { session.correcting = null; ring = ''; render(); },
-  accept: v => { if (session.q?.d) session.accept(v, session.q.d); },
-  retry: () => session.retry(), misses: () => session.fillMisses(), empty: () => session.boardEmpty(),
+  misses: () => session.fillMisses(), empty: () => session.boardEmpty(),
   camStart: () => camera.start(), aim: openAim, close: () => sheet.close(),
   search: () => camera.searchAgain(),
   hand: () => {

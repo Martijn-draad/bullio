@@ -515,7 +515,8 @@ export class Pipeline {
   use(c) { this.cal = c; this.rectify = rectifier(c); this.restart(); }
   /** Compares from the current board on. The board must be empty; it is 'settling' until that picture is taken. */
   restart() { this.empty = this.reference = this.previous = this.ignoring = null; this.still = this.blocked = this.since = this.darts = 0; this.shaken = this.fresh = this.shifted = false; this.status = 'settling'; }
-  retry() { this.ignoring = null; this.still = 0; }
+  /** The unreadable dart was entered by hand: go on from the picture with that dart in it. */
+  keep() { if (this.ignoring) { this.reference = this.ignoring; this.ignoring = null; this.darts++; } }
   forget() { this.cal = this.rectify = null; this.restart(); this.status = 'searching'; }
 
   process(f) {

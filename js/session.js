@@ -11,11 +11,10 @@ export class Session {
     this.e = match; this.h = hooks; // {render, save, finish, input}
     this.brains = match.m.players.map(p => p.bot ? new BotBrain(botBy(p.bot)) : null);
     this.bot = this.brains.find(Boolean)?.bot ?? null;
-    Object.assign(this, { moment: null, mood: 'neutral', line: null, throwing: false, q: null, botDarts: [], landed: [], out: false, correcting: null, pull: false, waiting: [], removedWhileAsking: false, run: 0 });
+    Object.assign(this, { moment: null, mood: 'neutral', line: null, throwing: false, q: null, botDarts: [], landed: [], out: false, correcting: null, pull: false, onBoard: false, filled: 0, run: 0 });
     camera.onevent = e => this.vision(e);
   }
   get botTurn() { return !this.e.finished && !!this.brains[this.e.player]; }
-  get asking() { return this.q?.t === 'confirm' || this.q?.t === 'unreadable'; }
   render() { this.h.render(); }
   begin() { if (this.bot && !this.e.canUndo) this.say(this.bot.lines.greeting, 'smug', 2600); this.runBot(); this.render(); }
   stop() { this.stopped = true; this.cancel(); clearTimeout(this.mt); clearTimeout(this.lt); camera.onevent = () => {}; camera.stop(); }
@@ -25,14 +24,14 @@ export class Session {
   enter(s, p) {
     if (this.correcting !== null) return this.correct(this.correcting, { s, p });
     if (this.botTurn || this.e.finished) return;
-    const answers = this.asking;
+    if (this.q?.t === 'tap') camera.keep(); // this dart is known now, so the camera must not count it again
     this.q = null;
     this.apply({ s, p });
-    if (answers) this.continueReading(); else if (this.out) this.askMissing();
+    if (this.out) this.askMissing();
     this.render();
   }
   correct(i, dart) {
-    this.correcting = null; this.cancel(); this.moment = null;
+    this.correcting = null; this.cancel(); this.moment = null; this.filled = 0;
     const ev = this.e.replace(i, dart);
     if (ev.some(e => e.t === 'visit')) this.ended(ev);
     this.after();
@@ -41,25 +40,30 @@ export class Session {
   undo() {
     if (!this.e.canUndo) return;
     this.cancel();
-    Object.assign(this, { correcting: null, q: null, waiting: [], pull: false, removedWhileAsking: false, out: false, moment: null, botDarts: [] });
+    const filled = this.filled;
+    Object.assign(this, { correcting: null, q: null, pull: false, filled: 0, out: false, moment: null, botDarts: [] });
     // Bot darts are taken back together, so undo always returns to a person's dart.
     while (this.e.canUndo && this.brains[this.e.lastThrown.player]) this.e.undo();
-    this.e.undo();
+    for (let i = 0; i < Math.max(1, filled); i++) this.e.undo();
+    if (filled) { this.out = true; this.askMissing(); } else if (this.reads && !this.botTurn) this.q = { t: 'tap' };
     this.after(); this.render();
   }
-  apply(dart) {
+  /** The camera sees the board well enough to count by itself. */
+  get reads() { return this.h.input() === 'camera' && !!camera.stream && !['searching', 'lost'].includes(camera.status); }
+  apply(dart, quiet) {
     const ev = this.e.apply(dart);
-    play('dart'); navigator.vibrate?.(15);
+    this.filled = 0;
+    if (!quiet) { play('dart'); navigator.vibrate?.(15); }
     if (ev.some(e => e.t === 'visit')) this.ended(ev); else this.present(ev);
     this.after();
   }
   ended(ev) {
     this.present(ev);
     this.landed = this.e.lastThrown?.darts.map(d => d.p ?? (d.s === 'Miss' ? null : centerOf(d.s))) ?? [];
-    // Only wait for an empty board when the camera can see it and there are darts in it.
-    const reads = this.h.input() === 'camera' && camera.stream && !['searching', 'lost'].includes(camera.status), out = this.out;
+    // Only wait for an empty board when the camera sees darts in it. That goes by itself.
+    const wait = this.reads && this.onBoard && !this.out;
     this.out = false;
-    if (reads && !out) { this.pull = true; this.waiting = []; this.q = { t: 'pull' }; }
+    if (wait) { this.pull = true; this.q = { t: 'pull' }; }
   }
   after() {
     this.h.save();
@@ -118,51 +122,37 @@ export class Session {
     this.mt = setTimeout(() => { this.moment = null; this.render(); }, m.t === 'max' || (m.t === 'out' && m.n >= 100) ? 2400 : 1350);
   }
 
-  // MARK: Camera
+  // MARK: Camera. It never asks anything: every dart counts at once and the turn passes by itself.
+  // A wrong dart is corrected by tapping it, or with undo.
   vision(e) {
     if (this.stopped || this.h.input() !== 'camera' || this.e.finished) return;
+    if (e.t === 'removed') this.onBoard = false; else if (e.t === 'dart' || e.t === 'unreadable') this.onBoard = true;
     if (e.t === 'dart') {
-      if (this.botTurn || this.pull || !this.e.dartsLeft) return;
-      if (this.asking) { if (this.waiting.length < 2) this.waiting.push(e.d); return; }
-      this.consider(e.d);
+      if (this.botTurn || this.pull) return;
+      this.q = null; this.out = false;
+      this.apply({ s: e.d.s, p: e.d.p });
     } else if (e.t === 'unreadable') {
-      if (this.botTurn || this.pull || this.asking) return;
-      this.q = { t: 'unreadable' };
+      if (this.botTurn || this.pull) return;
+      this.q = { t: 'tap' }; // only a hint, the next dart simply counts
     } else if (e.t === 'removed') {
-      if (this.asking) { this.removedWhileAsking = true; return; }
-      if (this.pull) { this.pull = false; this.q = null; } else this.askMissing();
+      if (this.pull) { this.pull = false; this.q = null; }
+      else if (this.botTurn) return;
+      else if (this.e.visit.darts.length) this.fillMisses(3 - this.e.visit.darts.length);
+      else if (this.q?.t === 'tap') { this.out = true; this.askMissing(); }
     } else return;
     this.render();
   }
-  askMissing() { const n = this.e.visit.darts.length; if (!this.botTurn && n > 0 && n < 3) this.out = true, this.q = { t: 'missing', n: 3 - n }; }
-  consider(d) {
-    if (d.level === 'high') this.accept(d.s, d);
-    else this.q = d.confidence < .2 ? { t: 'unreadable' } : { t: 'confirm', d };
-  }
-  /** After an answer: handle darts that arrived in the meantime, then an emptied board. */
-  continueReading() {
-    if (this.h.input() !== 'camera' || this.botTurn || this.e.finished || this.pull) {
-      if (this.removedWhileAsking) { this.removedWhileAsking = this.pull = false; if (this.q?.t === 'pull') this.q = null; }
-      return;
-    }
-    if (this.waiting.length) return this.consider(this.waiting.shift());
-    if (this.removedWhileAsking) { this.removedWhileAsking = false; this.askMissing(); }
-  }
-  accept(s, d) {
-    this.q = null; this.out = false;
-    this.apply({ s, p: s === d.s ? d.p : undefined });
-    this.continueReading();
+  askMissing() { const n = this.e.visit.darts.length; if (!this.botTurn && !this.e.finished && n < 3) this.q = { t: 'missing', n: 3 - n }; }
+  /** The board is empty before three darts were seen: the others missed. One undo takes them back together. */
+  fillMisses(n = this.q?.n ?? 0) {
+    const p = this.e.player;
+    this.q = null; this.out = true; // these darts are already off the board
+    let i = 0;
+    while (i < n && this.e.player === p && !this.e.finished) { this.apply({ s: 'Miss' }, true); i++; }
+    this.filled = i;
     this.render();
   }
-  retry() { this.q = null; camera.retry(); this.render(); }
-  fillMisses() {
-    const n = this.q?.n ?? 0, p = this.e.player;
-    this.q = null;
-    for (let i = 0; i < n && this.e.player === p && !this.e.finished; i++) this.apply({ s: 'Miss' });
-    this.pull = false; this.q = null; // these darts are already off the board
-    this.render();
-  }
-  boardEmpty() { this.pull = false; this.q = null; camera.restart(); this.render(); }
+  boardEmpty() { this.pull = this.onBoard = false; this.q = null; camera.restart(); this.render(); }
 
   summary() {
     const m = this.e.m, sets = m.settings.sets > 1, tally = p => sets ? this.e.setsWon(p) : m.legs.filter(l => l.winner === p).length;
