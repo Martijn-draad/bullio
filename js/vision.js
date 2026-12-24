@@ -62,49 +62,78 @@ function apparentDart(c, tip, length = 145) {
 }
 
 // MARK: Board detection
-/** 1 for ring red, -1 for ring green, 0 for anything else. */
-function ringColor(f, x, y) {
-  if (!(x >= 0 && y >= 0 && x < f.width && y < f.height)) return 0;
-  const i = (y * f.width + x) * 4, r = f.px[i], g = f.px[i + 1], b = f.px[i + 2];
-  if (r > 55 && r * 10 > Math.max(g, b) * 16) return 1;
-  if (g > 40 && g * 10 > r * 14 && g * 10 > b * 11) return -1;
-  return 0;
-}
-function samples(on, off, per) {
-  const o = [];
-  for (let w = 0; w < 20; w++) for (const d of per) {
-    for (const r of on) { const p = polar(r, w * 18 + d); o.push(p.x, p.y, w % 2 ? -1 : 1); }
-    for (const r of off) { const p = polar(r, w * 18 + d); o.push(p.x, p.y, 0); }
-  }
-  return Float64Array.from(o);
-}
-const COARSE = samples([103, 166], [92, 114, 155, 178], [-5, 0, 5]);
-const FINE = samples([100.3, 103, 105.7, 163.3, 166, 168.7], [96.5, 109.5, 159.5, 172.5], [-8.2, -4, 0, 4, 8.2]);
-/** Compares the picture with where red, green and neutral areas should be. 1 is perfect. */
-function patternScore(f, h, S) {
-  let sum = 0, n = 0;
-  for (let i = 0; i < S.length; i += 3) {
-    const x = S[i], y = S[i + 1], want = S[i + 2], w = h[6] * x + h[7] * y + h[8];
-    const c = ringColor(f, Math.trunc((h[0] * x + h[1] * y + h[2]) / w), Math.trunc((h[3] * x + h[4] * y + h[5]) / w));
-    if (want) { sum += c * want; n++; } else if (c) sum--;
-  }
-  return sum / n;
-}
-export const boardQuality = (c, f) => patternScore(f, c.h, FINE);
+// Light differs per room, so nothing here relies on fixed colours. Everything works on one plane
+// with red minus green, and compares the rings with each other and with what is next to them.
 
-function refine(f, start) {
+/** Red minus green, about -0.6 to 0.6, plus brightness; averaged over small squares. */
+function planes(f, target = 540) {
+  const step = Math.max(1, Math.round(Math.min(f.width, f.height) / target)), w = Math.floor(f.width / step), h = Math.floor(f.height / step), o = new Float32Array(w * h), l = new Float32Array(w * h), px = f.px;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let r = 0, g = 0, b = 0;
+    for (let v = 0; v < step; v++) for (let u = 0, i = ((y * step + v) * f.width + x * step) * 4; u < step; u++, i += 4) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
+    const n = step * step;
+    o[y * w + x] = (r - g) / (r + g + b + 40 * n); l[y * w + x] = (r + g + b) / (3 * n);
+  }
+  return { o, l, w, h, step };
+}
+/** Reads a plane at full size pixel coordinates, between pixels. NaN outside the picture. */
+function read(P, plane, X, Y) {
+  const x = X / P.step - .5, y = Y / P.step - .5;
+  if (!(x >= 0 && y >= 0 && x < P.w - 1 && y < P.h - 1)) return NaN;
+  const i = x | 0, j = y | 0, u = x - i, v = y - j, k = j * P.w + i;
+  return (plane[k] * (1 - u) + plane[k + 1] * u) * (1 - v) + (plane[k + P.w] * (1 - u) + plane[k + P.w + 1] * u) * v;
+}
+const ON = [], OFF = [];
+for (let w = 0; w < 20; w++) for (const d of [-7, -3.5, 0, 3.5, 7]) {
+  for (const r of [100.6, 103, 105.4, 163.6, 166, 168.4]) { const p = polar(r, w * 18 + d); ON.push([p.x, p.y, w % 2 ? -1 : 1]); }
+  for (const r of [95.5, 110.5, 158.5, 173.5]) { const p = polar(r, w * 18 + d); OFF.push([p.x, p.y]); }
+}
+const vals = new Float64Array(ON.length);
+/** How well the rings fit: 1 is perfect, about 0 is no board. The colours are measured on the spot. */
+function patternScore(P, m) {
+  const at = (x, y) => { const w = m[6] * x + m[7] * y + m[8]; return read(P, P.o, (m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w); };
+  let red = 0, green = 0, nr = 0, ng = 0;
+  for (let i = 0; i < ON.length; i++) { const s = ON[i], v = vals[i] = at(s[0], s[1]); if (v !== v) continue; if (s[2] > 0) { red += v; nr++; } else { green += v; ng++; } }
+  if (nr + ng < ON.length * .6 || !nr || !ng) return 0;
+  red /= nr; green /= ng;
+  const mid = (red + green) / 2, half = Math.max(.035, (red - green) / 2);
+  let sum = 0, off = 0, no = 0;
+  for (let i = 0; i < ON.length; i++) { const v = vals[i]; if (v === v) sum += Math.max(-1, Math.min(1, (v - mid) / half * ON[i][2])); }
+  for (const s of OFF) { const v = at(s[0], s[1]); if (v === v) { off += Math.max(0, Math.min(1, Math.abs(v - mid) / half) - .35); no++; } }
+  // Parts outside the picture count as half wrong, so a cut-off board never beats a whole one.
+  return (sum / (nr + ng) - .8 * off / Math.max(1, no)) * (.5 + .5 * (nr + ng) / ON.length);
+}
+export const boardQuality = (c, f) => patternScore(planes(f), c.h);
+
+// Pairs of points on both sides of a colour edge: ring borders, and red next to green.
+const EDGES = [];
+for (let w = 0; w < 20; w++) {
+  const k = w % 2 ? -1 : 1;
+  for (const d of [-7, -4.2, -1.4, 1.4, 4.2, 7]) for (const [i, o] of [[100.5, 97.5], [105.9, 108.9], [163.5, 160.5], [168.5, 171.5]]) { const a = polar(i, w * 18 + d), b = polar(o, w * 18 + d); EDGES.push([a.x, a.y, b.x, b.y, k]); }
+  for (const r of [101, 103.2, 105.4, 164, 166, 168]) { const d = 1.6 / r * 180 / Math.PI, a = polar(r, w * 18 + 9 - d), b = polar(r, w * 18 + 9 + d); EDGES.push([a.x, a.y, b.x, b.y, k]); }
+}
+/** Sharp measure for the last millimetre: the colour change right at the wires. */
+function edgeScore(P, m) {
+  const at = (x, y) => { const w = m[6] * x + m[7] * y + m[8]; return read(P, P.o, (m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w); };
+  let sum = 0, n = 0;
+  for (const e of EDGES) { const v = (at(e[0], e[1]) - at(e[2], e[3])) * e[4]; if (v === v) { sum += Math.max(-.3, Math.min(.5, v)); n++; } }
+  return n < EDGES.length * .6 ? 0 : sum / n;
+}
+// Single handles, everything, and neighbours or opposites together.
+const MOVES = [[0], [1], [2], [3], [0, 1, 2, 3], [0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3]];
+function refine(P, start, first = 40, measure = patternScore, last = 1280) {
   let pts = HANDLES.map(p => { const q = apply(start, p.x, p.y); return { x: q[0], y: q[1] }; });
-  let h = start, best = patternScore(f, start, FINE);
-  const size = Math.abs(pts[1].x - pts[3].x);
-  for (const div of [40, 80, 160, 320, 640]) {
+  let h = start, best = measure(P, start);
+  const size = Math.max(Math.hypot(pts[1].x - pts[3].x, pts[1].y - pts[3].y), Math.hypot(pts[0].x - pts[2].x, pts[0].y - pts[2].y));
+  for (let div = first; div <= last; div *= 2) {
     const step = size / div;
     for (let round = 0; round < 6; round++) {
       let improved = false;
-      for (let target = 0; target < 5; target++) for (const [dx, dy] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
-        const trial = pts.map((p, i) => target === 4 || target === i ? { x: p.x + dx, y: p.y + dy } : p);
+      for (const move of MOVES) for (const [dx, dy] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
+        const trial = pts.map((p, i) => move.includes(i) ? { x: p.x + dx, y: p.y + dy } : p);
         const t = homography(HANDLES, trial);
         if (!t) continue;
-        const s = patternScore(f, t, FINE);
+        const s = measure(P, t);
         if (s > best + 1e-9) { best = s; pts = trial; h = t; improved = true; }
       }
       if (!improved) break;
@@ -112,14 +141,9 @@ function refine(f, start) {
   }
   return [best, h];
 }
-/** Improves a hand-placed calibration, but only when the rings clearly agree. */
-export function refineManual(c, f) {
-  const [score, h] = refine(f, c.h);
-  return { ...c, h: score > .45 ? h : c.h, quality: Math.max(0, score) };
-}
 
-/** Connected pixels with a reach of two, which bridges the wires. Clears the mask. */
-function components(mask, w, h, min) {
+/** Connected pixels; the reach bridges the wires. Clears the mask. */
+function components(mask, w, h, min, reach = 2) {
   const out = [], stack = [];
   for (let s = 0; s < mask.length; s++) {
     if (!mask[s]) continue;
@@ -129,107 +153,180 @@ function components(mask, w, h, min) {
       const i = stack.pop(), x = i % w, y = (i / w) | 0;
       pixels.push(i);
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-      for (let ny = Math.max(0, y - 2), ye = Math.min(h - 1, y + 2); ny <= ye; ny++)
-        for (let nx = Math.max(0, x - 2), xe = Math.min(w - 1, x + 2); nx <= xe; nx++) { const j = ny * w + nx; if (mask[j]) { mask[j] = 0; stack.push(j); } }
+      for (let ny = Math.max(0, y - reach), ye = Math.min(h - 1, y + reach); ny <= ye; ny++)
+        for (let nx = Math.max(0, x - reach), xe = Math.min(w - 1, x + reach); nx <= xe; nx++) { const j = ny * w + nx; if (mask[j]) { mask[j] = 0; stack.push(j); } }
     }
     if (pixels.length >= min) out.push({ pixels, extent: Math.min(x1 - x0, y1 - y0) });
   }
   return out;
 }
 
-function ellipseTransform(e, p) {
-  if (!(e.a > 0 && e.a * e.c - e.b * e.b > 0)) return null;
+/** Maps the unit circle onto an ellipse, with q (inside the circle) as the true centre. */
+function circleMap(e, q) {
   const l11 = Math.sqrt(e.a), l21 = e.b / l11, l22 = Math.sqrt(e.c - l21 * l21);
-  const affine = [1 / l11, -l21 / (l11 * l22), e.cx, 0, 1 / l22, e.cy, 0, 0, 1], inv = inverse(affine);
-  if (!inv) return null;
-  const q = apply(inv, p[0], p[1]), r2 = q[0] * q[0] + q[1] * q[1];
-  if (!(r2 < .09)) return null;
+  const affine = [1 / l11, -l21 / (l11 * l22), e.cx, 0, 1 / l22, e.cy, 0, 0, 1], r2 = q[0] * q[0] + q[1] * q[1];
   if (r2 <= 1e-10) return affine;
-  // A projective map that keeps the unit circle but moves its centre to q.
   const g = 1 / Math.sqrt(1 - r2), k = (g - 1) / r2;
   return mul(affine, [1 + k * q[0] * q[0], k * q[0] * q[1], g * q[0], k * q[0] * q[1], 1 + k * q[1] * q[1], g * q[1], g * q[0], g * q[1], g]);
 }
 function fitEllipse(pixels, w) {
   let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
   for (const i of pixels) { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, rim = new Array(180).fill(null);
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, sx = Math.max(1, (x1 - x0) / 2), sy = Math.max(1, (y1 - y0) / 2), rim = new Array(180).fill(null);
+  // The outermost pixel in every direction. Stretched to a circle first, so narrow ellipses are covered evenly.
   for (const i of pixels) {
-    const dx = i % w - mx, dy = ((i / w) | 0) - my, r = dx * dx + dy * dy, k = Math.min(179, Math.floor((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI) * 180));
+    const dx = (i % w - mx) / sx, dy = (((i / w) | 0) - my) / sy, r = dx * dx + dy * dy, k = Math.min(179, Math.floor((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI) * 180));
     if (!rim[k] || r > rim[k][2]) rim[k] = [dx, dy, r];
   }
   let use = rim.filter(Boolean), result = null;
-  if (use.length <= 100) return null;
-  const scale = Math.max(1, Math.sqrt(Math.max(...use.map(p => p[2]))));
-  for (let round = 0; round < 4; round++) {
+  if (use.length <= 90) return null;
+  for (let round = 0; round < 6; round++) {
     const m = Array.from({ length: 5 }, () => new Array(5).fill(0)), v = new Array(5).fill(0);
-    for (const p of use) {
-      const x = p[0] / scale, y = p[1] / scale, row = [x * x, x * y, y * y, x, y];
-      for (let i = 0; i < 5; i++) { for (let j = 0; j < 5; j++) m[i][j] += row[i] * row[j]; v[i] += row[i]; }
-    }
+    for (const [x, y] of use) { const row = [x * x, x * y, y * y, x, y]; for (let i = 0; i < 5; i++) { for (let j = 0; j < 5; j++) m[i][j] += row[i] * row[j]; v[i] += row[i]; } }
     const s = solve(m, v);
     if (!s) return null;
     const [A, B, C, D, E] = s, det = 4 * A * C - B * B;
     if (!(det > 1e-9)) return null;
     const ex = (B * E - 2 * C * D) / det, ey = (B * D - 2 * A * E) / det, k = 1 + A * ex * ex + B * ex * ey + C * ey * ey;
     if (!(k > 0 && A > 0)) return null;
-    const s2 = scale * scale, e = result = { cx: mx + ex * scale, cy: my + ey * scale, a: A / k / s2, b: B / 2 / k / s2, c: C / k / s2 };
-    const kept = use.filter(p => { const x = p[0] + mx - e.cx, y = p[1] + my - e.cy; return Math.abs(Math.sqrt(e.a * x * x + 2 * e.b * x * y + e.c * y * y) - 1) < .05; });
-    if (kept.length === use.length || kept.length < 90) break;
+    const a = A / k, b = B / 2 / k, c = C / k;
+    result = { cx: mx + ex * sx, cy: my + ey * sy, a: a / sx / sx, b: b / sx / sy, c: c / sy / sy };
+    const off = p => Math.abs(Math.sqrt(a * (p[0] - ex) ** 2 + 2 * b * (p[0] - ex) * (p[1] - ey) + c * (p[1] - ey) ** 2) - 1), limit = round < 2 ? .12 : .05;
+    const kept = rim.filter(p => p && off(p) < limit);
+    if (kept.length < 80) break;
+    if (round > 2 && kept.length === use.length) break;
     use = kept;
   }
-  return result;
-}
-function bullCenter(mask, w, h, e) {
-  const inside = (cx, cy, limit) => {
-    const reach = Math.floor(Math.max(1 / Math.sqrt(e.a), 1 / Math.sqrt(e.c)) * limit * 1.4) + 1, X = Math.trunc(cx), Y = Math.trunc(cy);
-    let sx = 0, sy = 0, n = 0;
-    for (let y = Math.max(0, Y - reach); y <= Math.min(h - 1, Y + reach); y++) for (let x = Math.max(0, X - reach); x <= Math.min(w - 1, X + reach); x++) {
-      if (!mask[y * w + x]) continue;
-      const dx = x - cx, dy = y - cy;
-      if (Math.sqrt(e.a * dx * dx + 2 * e.b * dx * dy + e.c * dy * dy) < limit) { sx += x; sy += y; n++; }
-    }
-    return n < 3 ? null : [sx / n, sy / n];
-  };
-  if (!(e.cx > 0 && e.cy > 0 && e.cx < w && e.cy < h)) return null;
-  const q = inside(e.cx, e.cy, .35);
-  return q && inside(q[0], q[1], .16);
+  return result.a > 0 && result.a * result.c - result.b * result.b > 0 ? result : null;
 }
 
-/** Finds a standard board by its red and green rings, with the 20 within 18° of the top. */
-export function detectBoard(f) {
-  const step = Math.max(1, Math.floor(Math.min(f.width, f.height) / 300)), w = Math.floor(f.width / step), h = Math.floor(f.height / step);
-  if (w <= 40 || h <= 40) return null;
-  const mask = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) mask[y * w + x] = ringColor(f, x * step, y * step) ? 1 : 0;
-  let best = null;
-  const up = [step, 0, step / 2, 0, step, step / 2, 0, 0, 1], r = R.d1;
-  for (const ring of components(mask.slice(), w, h, 21).sort((a, b) => b.extent - a.extent).slice(0, 4)) {
-    if (ring.extent <= Math.min(w, h) / 6) continue;
-    const e = fitEllipse(ring.pixels, w);
-    if (!e) continue;
-    const bull = bullCenter(mask, w, h, e) ?? [e.cx, e.cy];
-    let winner = null;
-    // A dart in the bull or a stray pixel can shift the centre, so try several estimates.
-    for (const center of [bull, [e.cx, e.cy], [(bull[0] + e.cx) / 2, (bull[1] + e.cy) / 2]]) {
-      if (winner && winner[0] > .8) break;
-      const t = ellipseTransform(e, center);
-      if (!t) continue;
-      const base = mul(up, t);
-      let cand = null;
-      for (let i = 0; i < 720; i++) {
-        const a = i * Math.PI / 360, c = Math.cos(a) / r, s = Math.sin(a) / r;
-        const hm = mul(base, [c, s, 0, s, -c, 0, 0, 0, 1]), o = apply(hm, 0, 0), top = apply(hm, 0, r);
-        if (!(Math.abs(Math.atan2(top[0] - o[0], o[1] - top[1])) * 180 / Math.PI <= 19)) continue;
-        const score = patternScore(f, hm, COARSE);
-        if (!cand || score > cand[0]) cand = [score, hm];
-      }
-      if (!cand || cand[0] <= .25) continue;
-      const res = refine(f, cand[1]);
-      if (!winner || res[0] > winner[0]) winner = res;
+const TURN = Array.from({ length: 200 }, (_, i) => { const a = i * Math.PI / 100; return [Math.cos(a), Math.sin(a), Math.cos(10 * a), Math.sin(10 * a)]; });
+/** Red and green alternate ten times around. Returns how strongly that shows, and how far it is turned. */
+function rhythm(P, m) {
+  let re = 0, im = 0, total = 0;
+  for (const r of [166 / 170, 103 / 170]) {
+    let a = 0, b = 0, sum = 0, sq = 0, n = 0;
+    for (const t of TURN) {
+      const x = t[0] * r, y = t[1] * r, w = m[6] * x + m[7] * y + m[8], v = read(P, P.o, (m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w);
+      if (v !== v) continue;
+      a += v * t[2]; b += v * t[3]; sum += v; sq += v * v; n++;
     }
-    if (winner && winner[0] > .45 && (!best || winner[0] > best.quality)) best = { h: winner[1], w: f.width, height: f.height, quality: winner[0], manual: false };
+    if (n < 120) return [0, 0];
+    const spread = Math.sqrt(Math.max(1e-6, sq / n - (sum / n) ** 2) + 4e-4);
+    re += a / n / spread; im += b / n / spread; total++;
+  }
+  return [Math.hypot(re, im) / total / .64, Math.atan2(im, re) / 10];
+}
+
+// One or two digits per number, clockwise from the 20. The 11 is narrow.
+const WIDE = ORDER.map(n => n === 11 ? 0 : n > 9 ? 1 : -1);
+/** Looks at how wide the numbers around the board are, for a board turned by `turn` beds. 1 is a perfect match. */
+function numberScores(P, m) {
+  const ink = [];
+  for (const [r0, r1] of [[182, 200], [188, 208], [194, 216]]) {
+    const row = [];
+    for (let w = 0; w < 20; w++) {
+      let wide = 0, seen = 0; const cols = [];
+      for (let d = -8; d <= 8; d += 1) {
+        let hi = -1;
+        for (let r = r0; r <= r1; r += 3) { const p = polar(r, w * 18 + d), v = read(P, P.l, ...apply(m, p.x, p.y)); if (v === v) { hi = Math.max(hi, v); } }
+        cols.push(hi);
+      }
+      const ok = cols.filter(v => v >= 0);
+      if (ok.length > 10) { const s = ok.slice().sort((a, b) => a - b), lo = s[1], top = s[s.length - 2]; seen = top - lo; for (let i = 0; i < cols.length; i++) if (cols[i] > lo + seen * .5) wide++; }
+      row.push(seen > 12 ? wide : NaN);
+    }
+    ink.push(row);
+  }
+  const best = new Array(20).fill(0);
+  for (const row of ink) {
+    const ok = row.filter(v => v === v);
+    if (ok.length < 14) continue;
+    const mean = ok.reduce((a, b) => a + b) / ok.length, sd = Math.sqrt(ok.reduce((a, b) => a + (b - mean) ** 2, 0) / ok.length) + .5;
+    for (let t = 0; t < 20; t += 2) { let s = 0, n = 0; for (let w = 0; w < 20; w++) { const v = row[(w + t) % 20]; if (v === v) { s += (v - mean) / sd * WIDE[w]; n++; } } best[t] = Math.max(best[t], s / n); }
   }
   return best;
+}
+const turned = (m, beds) => { const a = beds * Math.PI / 10, c = Math.cos(a), s = Math.sin(a); return mul(m, [c, s, 0, -s, c, 0, 0, 0, 1]); };
+/** The colours repeat every two beds. The numbers tell where the 20 is; without readable numbers it is the one nearest the top. */
+function upright(P, m) {
+  const n = numberScores(P, m), o = apply(m, 0, 0); let best = null;
+  const list = [];
+  for (let t = 0; t < 20; t += 2) {
+    const h = turned(m, t), top = apply(h, 0, 170), lean = Math.abs(Math.atan2(top[0] - o[0], o[1] - top[1])) * 180 / Math.PI;
+    list.push({ h, lean, n: n[t] });
+  }
+  const near = list.reduce((a, b) => b.lean < a.lean ? b : a), read = list.slice().sort((a, b) => b.n - a.n);
+  best = near;
+  const lead = read[0].n - read[1].n, need = read[0].lean < 45 ? [.35, .1] : [.5, .2];
+  if (read[0] !== near && read[0].n > need[0] && lead > need[1] && read[0].n - near.n > .25) best = read[0];
+  return best.h;
+}
+
+/** Tries one ellipse as the outer edge of the doubles. */
+function tryEllipse(P, e) {
+  const s = P.step, E = { cx: (e.cx + .5) * s, cy: (e.cy + .5) * s, a: e.a / s / s, b: e.b / s / s, c: e.c / s / s };
+  // The angle moves the true centre away from the middle of the ellipse, so look for the best place.
+  let q = [0, 0], top = rhythm(P, circleMap(E, q));
+  for (const d of [.08, .04, .02, .01]) for (let round = 0; round < 4; round++) {
+    let moved = false; const from = q;
+    for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d], [d, d], [d, -d], [-d, d], [-d, -d]]) {
+      const t = [from[0] + dx, from[1] + dy];
+      if (Math.hypot(t[0], t[1]) > .4) continue;
+      const v = rhythm(P, circleMap(E, t));
+      if (v[0] > top[0]) { top = v; q = t; moved = true; }
+    }
+    if (!moved) break;
+  }
+  if (top[0] < .4) return null;
+  // Board millimetres, y up, with a red bed in the middle of the first one.
+  const a = top[1], c = Math.cos(a) / 170, n = Math.sin(a) / 170;
+  // x = right of the 20, y = towards the 20; the picture has y down.
+  return refine(P, mul(circleMap(E, q), [-n, c, 0, c, n, 0, 0, 0, 1]), 80);
+}
+
+function boxMean(o, w, h, r) {
+  const I = new Float64Array((w + 1) * (h + 1)), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += o[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
+  for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1); for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1); out[y * w + x] = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0)); } }
+  return out;
+}
+const sharpen = (f, h) => refine(planes(f, 1080), h, 160, edgeScore, 2560)[1];
+export const FOUND = .5;
+/** Finds a standard board by its red and green rings, in any light and turned any way. */
+export function detectBoard(f) {
+  if (Math.min(f.width, f.height) < 80) return null;
+  const P = planes(f), { o, w, h } = P, small = Math.min(w, h), mask = new Uint8Array(w * h), tried = [];
+  let best = null;
+  // From strict to sensitive: a colour that stands out from the wide or the close surroundings.
+  for (const [size, limit, reach] of [[3, .16, 3], [14, .1, 3], [30, .1, 2], [14, .055, 3], [30, .05, 2]]) {
+    const mean = boxMean(o, w, h, Math.round(small / size));
+    for (let i = 0; i < mask.length; i++) mask[i] = Math.abs(o[i] - mean[i]) > limit ? 1 : 0;
+    for (const ring of components(mask, w, h, 60, reach).sort((a, b) => b.extent - a.extent).slice(0, 6)) {
+      if (ring.extent < small / 12) continue;
+      const e = fitEllipse(ring.pixels, w);
+      if (!e) continue;
+      // The found ring can also be the trebles.
+      for (const k of [1, 107.4 / 170]) {
+        const t = { ...e, a: e.a * k * k, b: e.b * k * k, c: e.c * k * k }, size = 1 / Math.sqrt(t.a);
+        if (tried.some(p => Math.hypot(p.cx - t.cx, p.cy - t.cy) < size * .02 && Math.abs(p.size - size) < size * .02)) continue;
+        tried.push({ cx: t.cx, cy: t.cy, size });
+        const r = tryEllipse(P, t);
+        if (r && (!best || r[0] > best[0])) best = r;
+        if (best && best[0] > .8) break;
+      }
+      if (best && best[0] > .8) break;
+    }
+    if (best && best[0] > .65) break;
+  }
+  if (!best || best[0] < FOUND) return null;
+  // Last touch at full detail, where a millimetre counts.
+  return { h: upright(P, sharpen(f, best[1])), w: f.width, height: f.height, quality: best[0], manual: false };
+}
+/** Improves a hand-placed calibration, but only when the rings clearly agree. */
+export function refineManual(c, f) {
+  const [score, h] = refine(planes(f), c.h, 20);
+  return { ...c, h: score > .45 ? sharpen(f, h) : c.h, quality: Math.max(0, score) };
 }
 
 // MARK: Flattened view of the board face, in luminance

@@ -1,0 +1,23 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Real photos</title><style>body{margin:0;background:#222;color:#fff;font:12px system-ui;display:flex;flex-wrap:wrap;gap:4px}figure{margin:0;width:190px}canvas{width:190px;height:190px;object-fit:contain;background:#000;display:block}.ok{color:#bdf23a}</style>
+<script type="module">
+// Runs the detector on freely licensed photos of dartboards, shown straight from Wikimedia Commons.
+import { polar, R } from '../js/core.js';
+const q = new URLSearchParams(location.search), { detectBoard } = await import((q.get('js') ?? '../js/vision.js') + '?' + Date.now()), { apply } = await import('../js/vision.js');
+const words = (q.get('q') ?? 'dartboard|dart board bristle|darts board pub|Dartscheibe').split('|'), seen = new Map();
+for (const w of words) {
+  const r = await (await fetch('https://commons.wikimedia.org/w/api.php?origin=*&format=json&action=query&generator=search&gsrnamespace=6&gsrlimit=50&gsrsearch=' + encodeURIComponent(w + ' filetype:bitmap') + '&prop=imageinfo&iiprop=url|size&iiurlwidth=1280')).json();
+  for (const p of Object.values(r.query?.pages ?? {})) if (p.imageinfo?.[0].width > 500) seen.set(p.title, p.imageinfo[0].thumburl);
+}
+const list = [...seen].slice(+(q.get('from') ?? 0), +(q.get('to') ?? 40)); window.results = [];
+await Promise.all(list.map(async ([title, url], i) => {
+  const fig = document.createElement('figure'), cv = document.createElement('canvas'), cap = document.createElement('div'); fig.append(cv, cap); fig.style.order = i; document.body.append(fig);
+  try {
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.src = url; await img.decode();
+    const w = cv.width = img.naturalWidth, h = cv.height = img.naturalHeight, c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(img, 0, 0);
+    const t = performance.now(), d = detectBoard({ width: w, height: h, px: c.getImageData(0, 0, w, h).data });
+    cap.textContent = `${i} ${d ? d.quality.toFixed(2) : '-'} ${(performance.now() - t).toFixed(0)}ms ${title.slice(5, 40)}`; cap.className = d ? 'ok' : ''; results.push([i, title, d?.quality]);
+    if (d) { c.strokeStyle = '#0ff'; c.lineWidth = w / 200; for (const r of [R.outer, R.t0, R.d1]) { c.beginPath(); for (let a = 0; a <= 360; a += 5) { const p = polar(r, a); c.lineTo(...apply(d.h, p.x, p.y)); } c.stroke(); } const p = polar(R.d1, 0); c.beginPath(); c.moveTo(...apply(d.h, 0, 0)); c.lineTo(...apply(d.h, p.x, p.y)); c.stroke(); }
+  } catch (e) { cap.textContent = i + ' failed ' + title.slice(5, 40); }
+}));
+document.title = 'done ' + list.length + ' of ' + seen.size;
+</script>

@@ -7,6 +7,7 @@ import { boardSVG, tapped } from './board.js';
 import * as account from './account.js';
 import { load, Cropper } from './photo.js';
 import { setSound, unlock, play } from './sound.js';
+import { put, enter, leave, ghost, reveal, glide } from './motion.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const app = $('#app'), sheet = $('#sheet');
@@ -41,23 +42,23 @@ const initials = n => { const w = n.trim().split(/[\s_]+/).filter(Boolean).map(x
 /** The first player is always the owner of this phone. */
 const faceOf = (p, i) => p.bot ? face(p.bot) : portrait(p.name, i === 0 ? db.me?.photo : null);
 const LOGO = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42.5" fill="none" stroke="var(--accent)" stroke-width="15" pathLength="100" stroke-dasharray="86 14" transform="rotate(-20 50 50)"/><circle cx="50" cy="50" r="17" fill="var(--accent)"/></svg>';
-const choice = (name, options, now) => `<div class="choice" role="group">${options.map(([v, t]) => `<button data-act="set" data-k="${name}" data-v="${v}" aria-pressed="${String(v) === String(now)}">${esc(t)}</button>`).join('')}</div>`;
-/** Only touches the page when something changed, so taps and video are never interrupted. */
-const put = (el, html) => { if (el.html !== html) { el.html = html; el.innerHTML = html; } };
+const choice = (name, options, now) => `<div class="choice" role="group" data-key="${name}" style="--n:${options.length};--i:${options.findIndex(([v]) => String(v) === String(now))}">${options.map(([v, t]) => `<button data-act="set" data-k="${name}" data-v="${v}" aria-pressed="${String(v) === String(now)}">${esc(t)}</button>`).join('')}</div>`;
 
 let screen = 'home', session = null, result = null, ring = '', lastPlayer = null;
 function go(name) {
+  ghost(app);
   screen = name; app.html = null; app.innerHTML = ''; app.className = name;
   if (name !== 'match') { session?.stop(); session = null; wake(false); }
   render(); scrollTo(0, 0);
+  enter(app, 10, 280, 70); reveal(app);
 }
 function render() {
   if (!db.me && !GUEST.includes(screen)) screen = app.className = 'welcome';
   if (screen === 'match') return renderMatch();
-  const old = $('.bots', app)?.scrollLeft;
+  const old = $('.bots [aria-pressed=true]', app)?.dataset.v, first = app.html == null;
   put(app, ({ home, player, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
   const row = $('.bots', app), chosen = $('.bots [aria-pressed=true]', app);
-  if (row) row.scrollLeft = old || (chosen ? chosen.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2 : 0);
+  if (chosen && (first || old !== chosen.dataset.v)) row.scrollTo({ left: chosen.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2, behavior: first ? 'instant' : glide() });
 }
 
 // MARK: Player, home, setup, result
@@ -110,10 +111,10 @@ function totals() {
 }
 function setup() {
   const s = db.setup, b = botBy(s.bot), other = s.mode === 'bot' ? b.name : db.friend || 'Friend';
-  const step = (k, title, note, min, max) => `<div class="step"><span><b>${title}</b><small>${note}</small></span><button data-act="step" data-k="${k}" data-v="-2" ${s[k] <= min ? 'disabled' : ''} aria-label="Fewer ${k}">−</button><button data-act="step" data-k="${k}" data-v="2" ${s[k] >= max ? 'disabled' : ''} aria-label="More ${k}">+</button></div>`;
+  const step = (k, title, note, min, max) => `<div class="step"><span><b class="tick">${title}</b><small class="tick">${note}</small></span><button data-act="step" data-k="${k}" data-v="-2" ${s[k] <= min ? 'disabled' : ''} aria-label="Fewer ${k}">−</button><button data-act="step" data-k="${k}" data-v="2" ${s[k] >= max ? 'disabled' : ''} aria-label="More ${k}">+</button></div>`;
   return `<div class="page"><button class="iconbtn" data-act="go" data-v="home" aria-label="Back">${icon('back')}</button>
   ${choice('mode', [['bot', 'Bot'], ['friend', 'Friend'], ['practice', 'Practice']], s.mode)}
-  ${s.mode === 'bot' ? `<div class="hero"><img src="img/${b.id}-smug.png" alt=""><div><h1>${b.name}</h1><b class="won even">${tallest(b, x => `${x.avg} avg, ${STYLE[x.style]}`)}</b><p class="even">${tallest(b, x => x.tagline)}</p></div></div>
+  ${s.mode === 'bot' ? `<div class="hero"><img data-key="${b.id}" src="img/${b.id}-smug.png" alt=""><div><h1 data-key="${b.id}">${b.name}</h1><b class="won even">${tallest(b, x => `${x.avg} avg, ${STYLE[x.style]}`)}</b><p class="even">${tallest(b, x => x.tagline)}</p></div></div>
   <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}">${face(x.id)}<b>${x.avg}</b></button>`).join('')}</div>` : ''}
   ${s.mode === 'friend' ? `<label class="field">Your friend’s name<input id="friend" maxlength="14" autocomplete="off" enterkeyhint="done" value="${esc(db.friend)}"></label>` : ''}
   <h3>Start score</h3>${choice('start', [[501, '501'], [301, '301']], s.start)}
@@ -139,6 +140,7 @@ function resultScreen() {
 // MARK: Match
 function openMatch(match) {
   unlock();
+  ghost(app);
   screen = 'match'; app.html = null; app.className = 'match'; lastPlayer = null; ring = '';
   app.innerHTML = `<header id="top"></header><section id="score"><div id="panels"></div><div id="moment" aria-live="polite"></div></section>
   <section id="dock"><div id="tabs"></div><div id="cam" hidden><video muted playsinline autoplay aria-hidden="true"></video><button class="tap" data-act="board"></button><div id="panel" aria-live="polite"></div></div><div id="pane"></div></section>`;
@@ -153,6 +155,7 @@ function openMatch(match) {
   if (db.input === 'camera') camera.start();
   wake(true);
   session.begin();
+  scrollTo(0, 0); enter(app, 10, 280, 70);
 }
 function startMatch() {
   const s = db.setup, players = [{ name: db.me.name }];
@@ -167,7 +170,9 @@ function renderMatch() {
   put($('#top'), `<button class="iconbtn" data-act="leave" aria-label="Leave match">${icon('x')}</button><div><b>${title}</b><small>${s.start}, ${s.out} out</small></div><button class="iconbtn" data-act="sound" aria-label="${db.sound ? 'Mute' : 'Turn sound on'}">${icon(db.sound ? 'sound' : 'mute')}</button>`);
   put($('#panels'), e.m.players.map((_, i) => panel(i)).join(''));
   const m = session.moment;
-  put($('#moment'), m ? `<div class="${m.t === 'bust' ? 'bad' : m.t === 'max' || m.n >= 100 && m.t === 'out' ? 'gold' : ''}"><strong>${m.t === 'max' ? 180 : m.t === 'bust' ? 'Bust' : m.n}</strong>${({ max: 'Maximum!', bust: 'Score goes back', out: m.n >= 100 ? 'What a finish!' : 'Game shot!' })[m.t] ?? ''}</div>` : '');
+  const shown = $('#moment').firstElementChild;
+  if (!m && shown && !shown.leaving) { $('#moment').html = ''; leave(shown, 240); }
+  put($('#moment'), m ? `<div data-key="${m.t}${m.n ?? ''}" class="${m.t === 'bust' ? 'bad' : m.t === 'max' || m.n >= 100 && m.t === 'out' ? 'gold' : ''}"><strong>${m.t === 'max' ? 180 : m.t === 'bust' ? 'Bust' : m.n}</strong>${({ max: 'Maximum!', bust: 'Score goes back', out: m.n >= 100 ? 'What a finish!' : 'Game shot!' })[m.t] ?? ''}</div>` : '');
   renderDock();
 }
 function panel(i) {
@@ -182,7 +187,7 @@ function panel(i) {
     }).join('')}<output>${v.darts.length ? sum(v) : ''}</output></div>`;
   }
   return `<div class="panel ${active ? 'active' : ''}"><div class="who">${faceOf(p, i)}<b>${esc(p.name)}</b><em class="mini">${e.remaining(i)}</em>${solo ? '' : `${e.settings.sets > 1 ? `<span>Sets <strong>${e.setsWon(i)}</strong></span>` : ''}<span>Legs <strong>${e.legsWon(i)}</strong></span>`}</div>
-  <div class="mid"><strong class="left">${e.remaining(i)}</strong><div class="side"><strong>${one(st.avg)}</strong><small>average</small>${active ? recent.map(v => `<i>${v.bust ? 'Bust' : scored(v)}</i>`).join('') : recent[0] ? `<small><b>${recent[0].bust ? 'Bust' : 'Last ' + scored(recent[0])}</b></small>` : ''}</div></div>${darts}</div>`;
+  <div class="mid"><strong class="left tick">${e.remaining(i)}</strong><div class="side"><strong>${one(st.avg)}</strong><small>average</small>${active ? recent.map(v => `<i>${v.bust ? 'Bust' : scored(v)}</i>`).join('') : recent[0] ? `<small><b>${recent[0].bust ? 'Bust' : 'Last ' + scored(recent[0])}</b></small>` : ''}</div></div>${darts}</div>`;
 }
 function renderDock() {
   const e = session.e, fixing = session.correcting !== null, bot = (session.botTurn && !fixing) || (e.finished && session.bot), mode = db.input;
@@ -287,7 +292,8 @@ sheet.addEventListener('pointermove', e => {
   renderAim();
 });
 for (const t of ['pointerup', 'pointercancel']) sheet.addEventListener(t, () => { dragging = null; });
-sheet.addEventListener('close', () => { handles = dragging = null; sheet.innerHTML = ''; sheet.className = ''; });
+// The sheet keeps its content while it slides away.
+sheet.addEventListener('close', () => { handles = dragging = null; setTimeout(() => { if (!sheet.open) { sheet.innerHTML = ''; sheet.className = ''; } }, 320); });
 const openSheet = (cls, html) => { sheet.className = cls; sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); };
 
 // MARK: Actions
@@ -428,5 +434,8 @@ navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 // Development only: ?sim replaces the camera with a rendered board. Throw with sim.dart('T20'), sim.clear().
 if (new URLSearchParams(location.search).has('sim')) await import('../test/sim.js').then(m => m.install(camera));
+// The score font and the bots are there before the first screen, so nothing shifts when they arrive.
+for (const b of BOTS) new Image().src = `img/${b.id}-smug.png`;
+await Promise.race([document.fonts.load('850 46px Score'), new Promise(r => setTimeout(r, 800))]).catch(() => {});
 go('home');
 if (db.me) sync();

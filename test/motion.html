@@ -1,0 +1,39 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Motion</title><style>body{margin:0;background:#444;display:flex;gap:16px;color:#fff}iframe{border:0;flex:none}</style><iframe id="a" width="393" height="700"></iframe><pre id="out"></pre>
+<script type="module">
+// Nothing may jump: follows every block frame by frame and reports the largest step.
+const F = document.querySelector('#a'), out = document.querySelector('#out'), wait = ms => new Promise(r => setTimeout(r, ms)), say = t => { out.textContent += t + '\n'; };
+const old = localStorage.bullio;
+const players = [{ name: 'Jan' }, { name: 'Otis', bot: 'otis' }], stats = { avg: 50, points: 501, darts: 30, outs: 1, chances: 2, n180: 0, best: 100, n100: 1, bestOut: 40 };
+localStorage.bullio = JSON.stringify({ me: { name: 'Jan' }, input: 'pad', sound: false, history: Array.from({ length: 8 }, (_, i) => ({ id: 't' + i, at: 1.76e12 + i, players, winner: i % 2, score: [2, 1], settings: { start: 501 }, stats: [stats, stats] })) });
+F.contentWindow.location = '../index.html'; await wait(1500);
+const D = F.contentWindow.document, $ = s => D.querySelector(s); D.defaultView.addEventListener('error', e => say('ERROR ' + e.message)); D.defaultView.addEventListener('unhandledrejection', e => say('ERROR ' + e.reason));
+const running = () => D.getAnimations().filter(a => a.timeline === D.timeline), settle = () => { for (const a of running()) a.finish(); };
+/** Steps through the animations itself, so it also works in a window that isn't painting. */
+async function follow(name, act, sel, after = 60) {
+  settle(); await wait(20); settle();
+  const last = new Map(), read = () => { let most = 0; for (const e of D.querySelectorAll(sel)) { if (e.closest('[inert]')) continue; const y = e.getBoundingClientRect(); if (last.has(e)) most = Math.max(most, Math.abs(y.top - last.get(e))); last.set(e, y.top); } return most; };
+  read(); const n = last.size; act();
+  const list = running(); for (const a of list) { a.pause(); a.currentTime = 0; }
+  const first = read(), start = new Map(last); let most = 0;
+  for (let t = 16; t <= 560; t += 16) { for (const a of list) a.currentTime = Math.min(t, a.effect.getComputedTiming().endTime); most = Math.max(most, read()); }
+  const total = Math.max(0, ...[...start].map(([e, y]) => Math.abs(last.get(e) - y)));
+  for (const a of list) a.finish(); await wait(after);
+  say(`${first <= 2 ? 'ok   ' : 'JUMPS'} ${name}: at once ${first.toFixed(1)}px, moves ${total.toFixed(0)}px in steps of at most ${most.toFixed(1)}px, ${list.length} animations, kept ${[...start.keys()].filter(e => e.isConnected).length}/${n}`);
+}
+const tap = s => () => $(s).click(), tick = () => D.querySelectorAll('#app .page > *');
+window.F = F; window.follow = follow;
+say('home blocks ' + tick().length);
+F.contentWindow.scrollTo(0, 260); await wait(100); say('running after scroll: ' + D.getAnimations().filter(a => a.playState === 'running').length); F.contentWindow.scrollTo(0, 0); await wait(100);
+tap('[data-act=go][data-v=setup]')(); await wait(500);
+const face = $('.bots .face');
+for (const b of ['pip', 'moe', 'hoot', 'vesper', 'otis']) await follow('bot ' + b, tap(`.bots [data-v=${b}]`), '.page > *');
+say((face === $('.bots .face') ? 'ok   ' : 'WRONG') + ' faces are kept');
+for (const m of ['friend', 'bot', 'practice', 'bot']) await follow('mode ' + m, tap(`[data-k=mode][data-v=${m}]`), '.page > *');
+await follow('legs +2', tap('[data-act=step][data-k=legs][data-v="2"]'), '.page > *');
+tap('[data-k=start][data-v="301"]')(); tap('[data-act=start]')(); await wait(500);
+for (let i = 0; i < 3; i++) await follow('dart ' + (i + 1), tap('[data-act=dart][data-v="20"]'), '.panel, #dock');
+for (let i = 0; i < 8; i++) { await wait(500); say(`${running().length} animations, active ${[...D.querySelectorAll('#panels .panel')].map(p => p.matches('.active') ? 1 : 0)}, heights ${[...D.querySelectorAll('#panels .panel')].map(p => Math.round(p.offsetHeight))}, dock ${Math.round($('#dock').getBoundingClientRect().top)}`); }
+say('left ' + [...D.querySelectorAll('#panels .left')].map(e => e.textContent));
+if (old) localStorage.bullio = old; else localStorage.removeItem('bullio');
+document.title = 'done';
+</script>
