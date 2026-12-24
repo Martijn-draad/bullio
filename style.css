@@ -26,7 +26,7 @@ small { display: block; font-size: 13px; color: var(--muted); }
 .page > .primary { margin-top: 16px; } .bad { color: var(--danger); }
 .field { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
 .field input { font: 500 18px -apple-system, system-ui, sans-serif; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; width: 100%; }
-.me { display: flex; align-items: center; gap: 12px; text-align: left; }
+.me { display: flex; align-items: center; gap: 12px; text-align: left; margin-bottom: 12px; }
 .play { position: relative; overflow: hidden; background: var(--accent); color: var(--on); border-radius: 28px; height: 212px; text-align: left; padding: 0 20px 18px; display: flex; flex-direction: column; justify-content: flex-end; }
 .play strong { font-size: 116px; font-weight: 900; line-height: .85; } .play span { font-weight: 600; margin-top: 14px; } .play > * { position: relative; }
 .play .board { position: absolute; width: 440px; height: 440px; left: 90px; top: -156px; opacity: .13; }
@@ -38,11 +38,12 @@ small { display: block; font-size: 13px; color: var(--muted); }
 .bots { display: flex; gap: 20px; overflow-x: auto; margin: 0 -18px; padding: 4px 18px; scrollbar-width: none; } .bots::-webkit-scrollbar { display: none; }
 .bots button { flex: none; text-align: center; font-size: 14px; } .bots .face { width: 84px; height: 84px; margin-bottom: 6px; }
 .bots.small .face { width: 60px; height: 60px; } .bots.small b { color: var(--muted); } .bots.small [aria-pressed=true] b { color: var(--accent); }
-.bots.small [aria-pressed=true]::after { content: ""; display: block; height: 3px; border-radius: 2px; background: var(--accent); margin-top: 6px; }
+.bots.small button::after { content: ""; display: block; height: 3px; border-radius: 2px; margin-top: 6px; } .bots.small [aria-pressed=true]::after { background: var(--accent); }
 .numbers { display: flex; gap: 40px; } .numbers strong { font-size: 54px; }
 /* The chosen bot stands on the bottom edge of his own card. */
 .hero { display: flex; align-items: flex-end; gap: 16px; margin-top: 12px; padding: 20px 18px 0 12px; background: var(--surface); border-radius: 24px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
-.hero img { width: 152px; height: 152px; flex: none; display: block; } .hero div { flex: 1; min-width: 0; align-self: center; padding-bottom: 20px; } .hero p { color: var(--muted); font-size: 15px; margin-top: 6px; } .hero b { display: block; font-size: 15px; line-height: 1.3; margin-top: 8px; }
+.hero img { width: clamp(116px, 39vw, 152px); height: auto; flex: none; display: block; } .hero div { flex: 1; min-width: 0; align-self: center; padding-bottom: 20px; } .hero p { color: var(--muted); font-size: 15px; margin-top: 6px; } .hero b { display: block; font-size: 15px; line-height: 1.3; margin-top: 8px; }
+.hero h1 { font-size: clamp(36px, 11.5vw, 46px); }
 .hero + .bots { margin-top: 12px; margin-bottom: 10px; }
 .choice { display: flex; gap: 4px; padding: 4px; background: var(--surface); border-radius: 15px; box-shadow: inset 0 0 0 1px var(--line); }
 .choice button { flex: 1 1 0; min-width: 0; min-height: 44px; border-radius: 11px; font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; }
@@ -106,3 +107,4 @@ form { display: grid; gap: 14px; margin-top: 8px; } .field em { font: 400 14px -
 .crew { position: relative; width: 100%; aspect-ratio: 1 / .74; border-bottom: 1px solid var(--line); } .crew img { position: absolute; width: 50%; bottom: 0; } .crew img:nth-child(1) { width: 46%; left: 12.5%; bottom: 36%; } .crew img:nth-child(2) { width: 46%; left: 41.5%; bottom: 36%; } .crew img:nth-child(3) { left: -4%; } .crew img:nth-child(4) { left: 54%; } .crew img:nth-child(5) { left: 25%; }
 dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; touch-action: none; cursor: grab; } dialog input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
 @media (max-height: 700px) { .hello h1 { font-size: 56px; } .crew { width: 80%; margin: 0 auto; } }
+.hero .even { display: grid; } .even span { grid-area: 1 / 1; } .even [aria-hidden] { visibility: hidden; }

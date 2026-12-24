@@ -1,0 +1,17 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Bot card heights</title><pre id="out"></pre><iframe id="a" height="759" style="border:0"></iframe>
+<script type="module">
+// The card of the chosen bot must keep its height for every bot, at every phone width.
+const F = document.querySelector('#a'), out = document.querySelector('#out'), wait = ms => new Promise(r => setTimeout(r, ms));
+const old = localStorage.bullio;
+localStorage.bullio = JSON.stringify({ me: { name: 'Jan' }, history: [] });
+for (const w of [320, 360, 375, 393, 430, 600]) {
+  F.width = w; F.src = '../index.html?' + w; await new Promise(r => F.onload = r); await wait(500);
+  const D = F.contentWindow.document; await D.fonts.ready;
+  D.querySelector('[data-act=go][data-v=setup]').click(); await wait(100);
+  const h = [];
+  for (const id of [...D.querySelectorAll('.bots.small button')].map(b => b.dataset.v)) { D.querySelector(`.bots.small [data-v=${id}]`).click(); await wait(60); h.push(Math.round(D.querySelector('.hero').getBoundingClientRect().height * 10) / 10); }
+  out.textContent += `${w}: ${new Set(h).size === 1 ? 'ok' : 'JUMPS'} ${h.join(' ')}\n`;
+}
+if (old) localStorage.bullio = old; else localStorage.removeItem('bullio');
+document.title = 'done';
+</script>
