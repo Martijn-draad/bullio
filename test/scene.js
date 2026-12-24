@@ -15,6 +15,10 @@ function color(p) {
   const even = ORDER.indexOf(+s.replace(/\D/, '')) % 2 === 0;
   return /[DT]/.test(s) ? (even ? red : green) : even ? [.09, .09, .09] : [.8, .72, .55];
 }
+// Noise from a table: drawing millions of random numbers per picture would make the tests slow.
+const NOISE = (() => { const u = rng(99); return Float32Array.from({ length: 1 << 20 }, () => gauss(u)); })();
+/** Extras that a real room has, all off unless asked for: `lamp` [sideways, up, strength] throws shadows, `blur` softens
+ *  (pixels), `shift` moves the picture (pixels), `falloff` darkens one side, `tint` colours the light per channel. */
 export class Scene {
   constructor(o = {}) { Object.assign(this, { width: 720, height: 1280, cam: [550, -200, 1250], roll: 0, focal: 900, light: 1, noise: 3, darts: [] }, o); }
   basis() {
@@ -36,16 +40,38 @@ export class Scene {
         for (let k = 0; k < 3; k++) this.base[i + k] += c[k] / 4;
       }
     }
-    const im = this.base.slice();
+    let im = this.base.slice();
+    if (this.lamp) for (const d of this.darts) this.shadow(d, im);
     for (const d of this.darts) this.draw(d, im);
-    const px = new Uint8ClampedArray(W * H * 4);
-    for (let i = 0; i < W * H; i++) { for (let c = 0; c < 3; c++) px[i * 4 + c] = im[i * 3 + c] * 255 * this.light + gauss(u) * this.noise; px[i * 4 + 3] = 255; }
+    if (this.blur) im = soften(im, W, H, this.blur);
+    if (this.shift) im = moveBy(im, W, H, ...this.shift);
+    const px = new Uint8ClampedArray(W * H * 4), tint = this.tint ?? [1, 1, 1], fall = this.falloff ?? 0;
+    let n = (u() * NOISE.length) | 0;
+    for (let i = 0; i < W * H; i++) {
+      const l = 255 * this.light * (1 - fall * (i % W) / W);
+      for (let c = 0; c < 3; c++) px[i * 4 + c] = im[i * 3 + c] * l * tint[c] + NOISE[n++ & (NOISE.length - 1)] * this.noise;
+      px[i * 4 + 3] = 255;
+    }
     return { width: W, height: H, px };
   }
-  draw({ tip, tx = .05, ty = .12, color: col = [.1, .35, .9] }, im) {
+  /** A lamp far away: a part of the dart at height z darkens the board a little further along. */
+  shadow({ tip, tx = .05, ty = .12, point = 32, barrel = 50 }, im) {
+    const [sx, sy, strength] = this.lamp, W = this.width, dark = new Map();
+    for (let z = 0; z <= 152; z += .5) {
+      const p = this.project(tip.x + (tx + sx) * z, tip.y + (ty + sy) * z, 0), a = this.project(tip.x + (tx + sx) * z + 1, tip.y + (ty + sy) * z, 0);
+      const r = (z < point ? 1.15 : z < point + barrel ? 3.4 : z < 115 ? 2.6 : 15) * Math.hypot(a.x - p.x, a.y - p.y), soft = 1 + z * .03, k = strength * (1 - z / 320);
+      for (let y = Math.trunc(p.y - r - soft); y <= p.y + r + soft; y++) for (let x = Math.trunc(p.x - r - soft); x <= p.x + r + soft; x++) {
+        if (x < 0 || y < 0 || x >= W || y >= this.height) continue;
+        const v = k * Math.max(0, Math.min(1, (r + soft / 2 - Math.hypot(x + .5 - p.x, y + .5 - p.y)) / soft)), i = y * W + x;
+        if (v > (dark.get(i) ?? 0)) dark.set(i, v);
+      }
+    }
+    for (const [i, v] of dark) for (let c = 0; c < 3; c++) im[i * 3 + c] *= 1 - v;
+  }
+  draw({ tip, tx = .05, ty = .12, color: col = [.1, .35, .9], point = 32, barrel = 50, metal = [.45, .45, .48], shaft = [.05, .05, .06] }, im) {
     const at = z => [tip.x + tx * z, tip.y + ty * z, z];
     const scale = z => { const a = this.project(0, 0, z), b = this.project(1, 0, z), c = this.project(0, 1, z); return Math.max(Math.hypot(a.x - b.x, a.y - b.y), Math.hypot(a.x - c.x, a.y - c.y)); };
-    for (const [z0, z1, r, c] of [[0, 32, 1.15, [.68, .68, .7]], [32, 82, 3.4, [.45, .45, .48]], [82, 118, 2.6, [.05, .05, .06]]])
+    for (const [z0, z1, r, c] of [[0, point, 1.15, [.68, .68, .7]], [point, point + barrel, 3.4, metal], [point + barrel, 118, 2.6, shaft]])
       for (let z = z0; z <= z1; z += .4) this.disc(this.project(...at(z)), r * scale(z), c, im);
     for (let z = 115; z <= 152; z += .5) {
       const half = 18 * Math.min(1, (z - 110) / 12), p = at(z);
@@ -59,4 +85,18 @@ export class Scene {
       if (a) for (let k = 0; k < 3; k++) im[i + k] += (col[k] - im[i + k]) * a;
     }
   }
+}
+function soften(a, W, H, sigma) {
+  const k = [-2, -1, 0, 1, 2].map(x => Math.exp(-x * x / 2 / sigma / sigma)), t = k.reduce((x, y) => x + y), run = (src, step) => {
+    const o = src.slice();
+    for (let i = step * 2; i < src.length - step * 2; i++) o[i] = (src[i - 2 * step] * k[0] + src[i - step] * k[1] + src[i] * k[2] + src[i + step] * k[3] + src[i + 2 * step] * k[4]) / t;
+    return o;
+  };
+  return run(run(a, 3), W * 3);
+}
+/** Less than a pixel, as when a dart shakes the board or the phone. */
+function moveBy(a, W, H, dx, dy) {
+  const o = a.slice(), w = W * 3;
+  for (let i = 0; i < a.length - w - 3; i++) o[i] = (a[i] * (1 - dx) + a[i + 3] * dx) * (1 - dy) + (a[i + w] * (1 - dx) + a[i + w + 3] * dx) * dy;
+  return o;
 }

@@ -339,8 +339,8 @@ export function refineManual(c, f) {
   return { ...c, h: score > .45 ? sharpen(f, h) : c.h, quality: Math.max(0, score) };
 }
 
-// MARK: Flattened view of the board face, in luminance
-const PPM = 1.5, RADIUS = 185, N = RADIUS * 2 * PPM;
+// MARK: Flattened view of the board face: four planes behind each other, luminance first, then red, green and blue
+const PPM = 1.5, RADIUS = 185, N = RADIUS * 2 * PPM, A = N * N;
 const toBoard = (x, y) => ({ x: (x + .5) / PPM - RADIUS, y: RADIUS - (y + .5) / PPM });
 function rectifier(c) {
   const idx = [], xs = [], ys = [];
@@ -352,11 +352,12 @@ function rectifier(c) {
   }
   const I = Int32Array.from(idx), X = Float32Array.from(xs), Y = Float32Array.from(ys);
   return f => {
-    const out = new Float32Array(N * N), px = f.px, row = f.width * 4;
-    const L = i => .299 * px[i] + .587 * px[i + 1] + .114 * px[i + 2];
+    const out = new Float32Array(A * 4), px = f.px, row = f.width * 4;
     for (let k = 0; k < I.length; k++) {
-      const x = X[k] | 0, y = Y[k] | 0, fx = X[k] - x, fy = Y[k] - y, i = y * row + x * 4;
-      out[I[k]] = (L(i) * (1 - fx) + L(i + 4) * fx) * (1 - fy) + (L(i + row) * (1 - fx) + L(i + row + 4) * fx) * fy;
+      const x = X[k] | 0, y = Y[k] | 0, fx = X[k] - x, fy = Y[k] - y, i = y * row + x * 4, j = i + row, o = I[k];
+      const a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, d = fx * fy;
+      const r = px[i] * a + px[i + 4] * b + px[j] * c + px[j + 4] * d, g = px[i + 1] * a + px[i + 5] * b + px[j + 1] * c + px[j + 5] * d, l = px[i + 2] * a + px[i + 6] * b + px[j + 2] * c + px[j + 6] * d;
+      out[o] = .299 * r + .587 * g + .114 * l; out[o + A] = r; out[o + 2 * A] = g; out[o + 3 * A] = l;
     }
     return out;
   };
@@ -394,28 +395,97 @@ export function reading(p, shape) {
     alternatives: Object.entries(weights).filter(e => e[0] !== s).sort((a, b) => b[1] - a[1] || value(b[0]) - value(a[0])).slice(0, 3).map(e => e[0]) };
 }
 
-function difference(a, b) {
+/** A dart that lands shakes the board and the phone a little. Moves the picture before onto the one after,
+ *  so the wires fall on top of each other again. */
+function align(a, b) {
+  let out = a;
+  for (let round = 0; round < 2; round++) {
+    const m = Array.from({ length: 6 }, () => new Float64Array(7)), g = medianRatio(out, b, 0);
+    for (let y = 3; y < N - 3; y += 2) for (let x = 3; x < N - 3; x += 2) {
+      const i = y * N + x, gx = (out[i + 1] - out[i - 1]) / 2, gy = (out[i + N] - out[i - N]) / 2;
+      if (gx * gx + gy * gy < 36 || !out[i - 3 * N] || !out[i + 3 * N] || !out[i - 3] || !out[i + 3]) continue;
+      const d = b[i] / g - out[i];
+      if (Math.abs(d) > 45) continue; // a dart, not a shift
+      const u = x / N - .5, v = y / N - .5, r = [gx, gx * u, gx * v, gy, gy * u, gy * v];
+      for (let j = 0; j < 6; j++) { for (let k = j; k < 6; k++) m[j][k] += r[j] * r[k]; m[j][6] += r[j] * d; }
+    }
+    for (let j = 0; j < 6; j++) { for (let k = 0; k < j; k++) m[j][k] = m[k][j]; m[j][j] += 1; }
+    const s = gauss6(m);
+    if (!s || s.some(v => !(Math.abs(v) < 4))) return out;
+    if (Math.max(Math.abs(s[0]), Math.abs(s[3])) + (Math.abs(s[1]) + Math.abs(s[2]) + Math.abs(s[4]) + Math.abs(s[5])) / 2 < .04) return out;
+    const from = a === out ? a : out, w = new Float32Array(from.length);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const u = x / N - .5, v = y / N - .5, X = x + s[0] + s[1] * u + s[2] * v, Y = y + s[3] + s[4] * u + s[5] * v, i = y * N + x;
+      if (!(X >= 0 && Y >= 0 && X < N - 1 && Y < N - 1) || !from[i]) { for (let c = 0; c < from.length; c += A) w[i + c] = from[i + c]; continue; }
+      const p = X | 0, q = Y | 0, fx = X - p, fy = Y - q, k = q * N + p;
+      const edge = !from[k] || !from[k + 1] || !from[k + N] || !from[k + N + 1];
+      for (let c = 0; c < from.length; c += A) { const o = k + c; w[i + c] = edge ? from[i + c] : (from[o] * (1 - fx) + from[o + 1] * fx) * (1 - fy) + (from[o + N] * (1 - fx) + from[o + N + 1] * fx) * fy; }
+    }
+    out = w;
+  }
+  return out;
+}
+function gauss6(m) {
+  for (let i = 0; i < 6; i++) {
+    let p = i; for (let r = i + 1; r < 6; r++) if (Math.abs(m[r][i]) > Math.abs(m[p][i])) p = r;
+    [m[i], m[p]] = [m[p], m[i]];
+    if (Math.abs(m[i][i]) < 1e-9) return null;
+    for (let r = 0; r < 6; r++) if (r !== i) { const k = m[r][i] / m[i][i]; for (let c = i; c < 7; c++) m[r][c] -= k * m[i][c]; }
+  }
+  return m.map((r, i) => r[6] / r[i]);
+}
+/** How much brighter one plane became. The median ignores darts and hands. */
+function medianRatio(a, b, plane) {
   const ratios = [];
-  for (let i = 0; i < a.length; i += 97) if (a[i] > 25 && b[i] > 5) ratios.push(b[i] / a[i]);
+  for (let i = plane, end = plane + A; i < end; i += 97) if (a[i] > 25 && b[i] > 5) ratios.push(b[i] / a[i]);
   ratios.sort((x, y) => x - y);
-  const gain = ratios.length ? Math.min(1.6, Math.max(.6, ratios[ratios.length >> 1])) : 1;
-  const r = new Float32Array(a.length);
-  for (let i = 0; i < r.length; i++) r[i] = Math.abs(b[i] - a[i] * gain);
-  const o = r.slice();
+  return ratios.length ? Math.min(1.6, Math.max(.6, ratios[ratios.length >> 1])) : 1;
+}
+const smooth = (r, o) => {
   for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
     const i = y * N + x;
     o[i] = (4 * r[i] + 2 * (r[i - 1] + r[i + 1] + r[i - N] + r[i + N]) + r[i - N - 1] + r[i - N + 1] + r[i + N - 1] + r[i + N + 1]) / 16;
   }
   return o;
+};
+/** How much every spot changed. A shadow makes all colours darker by the same share, so it hardly counts:
+ *  what stays is how much the colour itself differs. */
+function difference(a, b) {
+  const planes = a.length === A ? [0] : [A, 2 * A, 3 * A], raw = new Float32Array(A), d = planes.map(p => {
+    const g = medianRatio(a, b, p);
+    for (let i = 0; i < A; i++) raw[i] = b[i + p] - a[i + p] * g;
+    return smooth(raw, new Float32Array(A));
+  });
+  if (planes.length === 1) return d[0].map(Math.abs);
+  const [dr, dg, db] = d, out = new Float32Array(A), gr = medianRatio(a, b, A), gg = medianRatio(a, b, 2 * A), gb = medianRatio(a, b, 3 * A);
+  for (let i = 0; i < A; i++) {
+    if (!a[i]) continue;
+    const x = dr[i], y = dg[i], z = db[i], full = Math.max(Math.abs(.299 * x + .587 * y + .114 * z), .75 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
+    const r = a[i + A] * gr, g = a[i + 2 * A] * gg, l = a[i + 3 * A] * gb, k = 1 + (x * r + y * g + z * l) / (r * r + g * g + l * l + 1);
+    if (k >= 1 || k < .2) { out[i] = full; continue; }
+    const rest = Math.max(Math.abs(x - (k - 1) * r), Math.abs(y - (k - 1) * g), Math.abs(z - (k - 1) * l)), t = Math.min(1, (k - .2) / .12);
+    out[i] = full * (1 - t) + Math.min(full, rest) * t;
+  }
+  return out;
+}
+const thresholdOf = diff => {
+  const sample = [];
+  for (let i = 0; i < diff.length; i += 53) if (diff[i] > 0) sample.push(diff[i]);
+  sample.sort((a, b) => a - b);
+  return Math.min(26, Math.max(11, 6 + 5 * (sample.length ? sample[sample.length >> 1] : 1)));
+};
+/** Where darts already are: everything that differs from the empty board, a little wider. */
+export function occupied(empty, view) {
+  const diff = difference(align(empty, view), view), t = thresholdOf(diff), m = new Uint8Array(A);
+  for (let y = 3; y < N - 3; y++) for (let x = 3; x < N - 3; x++) if (diff[y * N + x] > t) for (let v = -3; v <= 3; v++) m.fill(1, (y + v) * N + x - 3, (y + v) * N + x + 4);
+  return { m, diff };
 }
 function blob(pixels) { let x = 0, y = 0; for (const i of pixels) { x += i % N; y += (i / N) | 0; } return { pixels, cx: x / pixels.length, cy: y / pixels.length }; }
 
-/** Compares the board before and after. Returns {t:'none'|'unreadable'|'obstructed'} or {t:'darts', darts}. */
-export function boardChange(before, after, c) {
-  const diff = difference(before, after), sample = [];
-  for (let i = 0; i < diff.length; i += 53) if (diff[i] > 0) sample.push(diff[i]);
-  sample.sort((a, b) => a - b);
-  const threshold = Math.min(26, Math.max(11, 6 + 5 * (sample.length ? sample[sample.length >> 1] : 1)));
+/** Compares the board before and after. Returns {t:'none'|'unreadable'|'obstructed'|'nudged'} or {t:'darts', darts}.
+ *  `known`: where darts already are. A dart that is pushed aside or falls out is not a new one. */
+export function boardChange(before, after, c, known = null) {
+  const diff = difference(align(before, after), after), threshold = thresholdOf(diff);
   const mask = new Uint8Array(diff.length); let changed = 0;
   for (let i = 0; i < diff.length; i++) if (diff[i] > threshold) { mask[i] = 1; changed++; }
   if (changed / (N * N * Math.PI / 4) > .16) return { t: 'obstructed' };
@@ -423,14 +493,15 @@ export function boardChange(before, after, c) {
   const pieces = components(mask, N, N, 10).map(b => blob(b.pixels)).sort((a, b) => b.pixels.length - a.pixels.length);
   const largest = pieces[0]?.pixels.length ?? 0, darts = [];
   if (largest < 140) return { t: 'none' };
-  let debris = false;
+  let debris = false, nudged = false;
   while (pieces.length && pieces[0].pixels.length >= Math.max(140, Math.floor(largest / 4)) && darts.length < 3) {
     let group = pieces.shift(), i;
     while ((i = pieces.findIndex(p => belongs(p, group, c))) >= 0) group = blob(group.pixels.concat(pieces.splice(i, 1)[0].pixels));
+    if (known) { let n = 0; for (const i of group.pixels) n += known.m[i]; if (n > .75 * group.pixels.length) { nudged = true; continue; } }
     const d = readDart(group.pixels, diff, threshold, pieces.reduce((t, p) => t + p.pixels.length, 0), c);
     if (d) darts.push(d); else debris = true;
   }
-  return darts.length ? { t: 'darts', darts } : { t: debris ? 'unreadable' : 'none' };
+  return darts.length ? { t: 'darts', darts } : { t: debris ? 'unreadable' : nudged ? 'nudged' : 'none' };
 }
 function belongs(p, g, c) {
   const dx = p.cx - g.cx, dy = p.cy - g.cy, mm = Math.hypot(dx, dy) / PPM;
@@ -546,13 +617,15 @@ export class Pipeline {
       this.darts = 1; // a dart landed while the picture shifted: ask for it
       return [{ t: 'unreadable' }];
     }
-    const change = boardChange(this.reference, view, c);
+    if (this.darts && !this.shifted && this.taken?.of !== this.reference) this.taken = Object.assign(occupied(this.empty, this.reference), { of: this.reference });
+    const change = boardChange(this.reference, view, c, this.darts && !this.shifted ? this.taken : null);
     if (this.shaken && change.t !== 'none') { this.shaken = false; const e = this.follow(f); if (e) return e; }
     if (change.t !== 'none' && this.removed(view)) return this.clear(view);
     if (change.t !== 'obstructed') { this.blocked = 0; this.status = 'ready'; }
     switch (change.t) {
       case 'none': this.ignoring = null; this.blend(view); return this.check(f);
       case 'darts': this.reference = view; this.ignoring = null; this.darts += change.darts.length; return change.darts.map(d => ({ t: 'dart', d }));
+      case 'nudged': this.reference = view; this.ignoring = null; return [];
       case 'unreadable': this.ignoring = view; return [{ t: 'unreadable' }];
     }
     this.status = 'moving';
@@ -586,6 +659,7 @@ export class Pipeline {
   blend(view) {
     const r = this.reference.slice();
     for (let i = 0; i < r.length; i++) r[i] += (view[i] - r[i]) * .05;
+    if (this.taken?.of === this.reference) this.taken.of = r;
     this.reference = r;
     if (!this.darts) this.empty = r;
   }
