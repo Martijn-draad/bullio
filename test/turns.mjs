@@ -32,5 +32,18 @@ ok('an emptied board ends the turn, one undo returns to it', ({ e, s, dart, see 
 ok('an unreadable dart is only a hint', ({ e, s, dart, see }) => {
   see('unreadable'); assert.equal(s.q.t, 'tap'); dart('20'); assert.deepEqual([e.remaining(0), s.q], [481, null]);
 });
-console.log(`${n} turn tests passed`);
+// Every line the caller can need was recorded, and every effect the game plays exists.
+{
+  const { readFileSync } = await import('node:fs'), { unpack } = await import('../js/sound.js'), { route } = await import('../js/core.js');
+  const read = f => { const b = readFileSync(new URL(`../sound/${f}.bin`, import.meta.url)); return unpack(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
+  const caller = read('caller'), effects = read('effects'), beds = [0, 25, 50, ...Array.from({ length: 20 }, (_, i) => [i + 1, 2 * i + 2, 3 * i + 3]).flat()];
+  for (const p of [caller, effects]) for (const [at, size] of Object.values(p.index)) assert(size > 500 && p.start + at + size <= p.data.byteLength);
+  const need = new Set(['none', 'need', 'on', 'leg', 'set', 'match', 'next', 'last', 'newset', 'leg2', 'leg3', 'leg4', 'leg5', 'leg6', 'leg7']);
+  for (const a of beds) for (const b of beds) for (const c of beds) if (a + b + c) need.add('n' + (a + b + c));
+  for (let left = 2; left <= 170; left++) if (route(left, 3, 'single') || route(left, 3, 'double')) need.add('n' + left);
+  for (const k of need) assert(caller.index[k], 'caller misses ' + k);
+  for (const k of ['dart1', 'dart2', 'dart3', 'dart4', 'treble', 'bull', 'miss', 'start', 'oh', 'bust', 'ton', 'max', 'out', 'win', 'level']) assert(effects.index[k], 'no effect ' + k);
+  n++;
+}
+console.log(`${n} turn and sound tests passed`);
 process.exit(0);

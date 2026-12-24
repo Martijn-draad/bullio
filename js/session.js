@@ -3,9 +3,15 @@
 import { complete, statsOf, legsToWin } from './core.js';
 import { BotBrain, botBy } from './bots.js';
 import { camera } from './camera.js';
-import { play, call } from './sound.js';
+import { play, call, hush } from './sound.js';
 
 const any = a => a[Math.floor(Math.random() * a.length)];
+/** The board sounds different for every kind of hit. */
+const landing = s => s === 'Miss' ? 'miss' : s === 'Bull' ? 'bull' : s[0] === 'T' ? 'treble' : 'dart';
+/** What the caller says when a leg begins. */
+export function opening(e) {
+  return e.m.players.every((_, p) => e.isMatchLeg(p)) ? 'last' : e.settings.sets > 1 && e.leg.leg === 0 && e.leg.set > 0 ? 'newset' : ['on', 'leg2', 'leg3', 'leg4', 'leg5', 'leg6', 'leg7'][e.leg.leg] ?? 'next';
+}
 export class Session {
   constructor(match, hooks) {
     this.e = match; this.h = hooks; // {render, save, finish, input}
@@ -16,8 +22,12 @@ export class Session {
   }
   get botTurn() { return !this.e.finished && !!this.brains[this.e.player]; }
   render() { this.h.render(); }
-  begin() { if (this.bot && !this.e.canUndo) this.say(this.bot.lines.greeting, 'smug', 2600); this.runBot(); this.render(); }
-  stop() { this.stopped = true; this.cancel(); clearTimeout(this.mt); clearTimeout(this.lt); camera.onevent = () => {}; camera.stop(); }
+  begin() {
+    if (!this.e.canUndo) { play('start'); call(.9, 'on'); }
+    if (this.bot && !this.e.canUndo) this.say(this.bot.lines.greeting, 'smug', 2600);
+    this.runBot(); this.render();
+  }
+  stop() { this.stopped = true; if (!this.e.finished) hush(); this.cancel(); clearTimeout(this.mt); clearTimeout(this.lt); camera.onevent = () => {}; camera.stop(); }
   /** Ends the running bot visit and a pending result. */
   cancel() { this.run++; this.throwing = false; clearTimeout(this.ft); }
 
@@ -40,7 +50,7 @@ export class Session {
   }
   undo() {
     if (!this.e.canUndo) return;
-    this.cancel();
+    this.cancel(); hush();
     const filled = this.filled;
     Object.assign(this, { correcting: null, q: null, leftover: false, filled: 0, moment: null, botDarts: [] });
     // Bot darts are taken back together, so undo always returns to a person's dart.
@@ -54,7 +64,7 @@ export class Session {
   apply(dart, quiet) {
     const ev = this.e.apply(dart);
     this.filled = 0;
-    if (!quiet) { play('dart'); navigator.vibrate?.(15); }
+    if (!quiet) { play(landing(dart.s)); navigator.vibrate?.(15); }
     if (ev.some(e => e.t === 'visit')) this.ended(ev); else this.present(ev);
     this.after();
   }
@@ -84,7 +94,7 @@ export class Session {
       const d = this.brains[p].throwDart(this.e);
       this.botDarts.push(d.p);
       const ev = this.e.apply(d);
-      play('dart'); this.present(ev); this.h.save(); this.render();
+      play(landing(d.s), .85); this.present(ev); this.h.save(); this.render();
       if (ev.some(e => e.t === 'visit')) break;
     }
     this.throwing = false;
@@ -96,22 +106,24 @@ export class Session {
     clearTimeout(this.lt);
     this.lt = setTimeout(() => { this.line = null; this.mood = 'neutral'; this.render(); }, ms);
   }
+  /** After the score, the caller tells the next player what is left when it can be finished. */
+  requires() { const e = this.e, n = e.remaining(e.player); return !e.finished && n <= 170 && e.route(e.player) ? [.25, 'need', 'n' + n] : []; }
   present(ev) {
     const has = t => ev.some(e => e.t === t);
     for (const { t, p, n } of ev) {
       const b = this.brains[p]?.bot;
-      if (t === 'missedDouble') { if (!has('bust')) play('miss'); if (b && Math.random() < .5) this.say(b.lines.missedDouble, 'angry'); }
-      else if (t === 'bust') { this.show({ t: 'bust' }); play('bust'); call('No score'); if (b) this.say(b.lines.bust, 'sad'); }
+      if (t === 'missedDouble') { if (!has('bust')) play('oh', .8); if (b && Math.random() < .5) this.say(b.lines.missedDouble, 'angry'); }
+      else if (t === 'bust') { this.show({ t: 'bust' }); play('bust'); call(.35, 'none', ...this.requires()); if (b) this.say(b.lines.bust, 'sad'); }
       else if (t === 'visit' && !has('checkout') && !has('bust')) {
-        call(n ? '' + n : 'No score');
-        if (n === 180) { this.show({ t: 'max' }); play('big'); } else if (n >= 100) { this.show({ t: 'big', n }); play('ton'); } else play('score');
+        call(.3, n ? 'n' + n : 'none', ...this.requires());
+        if (n === 180) { this.show({ t: 'max' }); play('max'); } else if (n >= 100) { this.show({ t: 'big', n }); play('ton', n >= 140 ? 1 : .75); }
         if (b) {
           if (n === 180) this.say(b.lines.maximum, 'happy');
           else if (n >= Math.max(80, b.avg + 40)) this.say(b.lines.bigVisit, 'smug');
           else if (n < b.avg / 3 && this.e.remaining(p) > 170 && Math.random() < .5) this.say(b.lines.poorVisit, 'sad');
         } else if (n === 180 && this.bot) this.say(this.bot.lines.opponentMaximum, 'shocked');
       }
-      else if (t === 'checkout') { this.show({ t: 'out', n }); play(n >= 100 ? 'big' : 'ton'); call(has('match') ? 'Game shot, and the match' : 'Game shot'); if (b) this.say(b.lines.checkout, 'happy'); }
+      else if (t === 'checkout') { this.show({ t: 'out', n }); play(has('match') || n >= 100 ? 'max' : 'out'); call(.35, ...(has('match') ? ['match'] : [has('set') ? 'set' : 'leg', .7, opening(this.e)])); if (b) this.say(b.lines.checkout, 'happy'); }
       else if (t === 'match' && this.bot) this.say(b ? this.bot.lines.win : this.bot.lines.lose, b ? 'happy' : 'sad', 6000);
     }
   }

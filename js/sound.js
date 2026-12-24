@@ -1,31 +1,58 @@
-// Short generated sounds and a caller. iOS only allows sound after a tap.
-let ctx = null, on = true;
-export const setSound = v => { on = v; if (!v) window.speechSynthesis?.cancel(); };
+// Sound effects, the crowd and the caller. Recorded files, made by tools/sound. iOS only allows sound after a tap.
+let ctx = null, on = true, fx = null, talk = null, speaking = [], packs = null;
+const clips = new Map();
+export const setSound = v => { on = v; if (!v) hush(); };
 export function unlock() {
   try { navigator.audioSession && (navigator.audioSession.type = 'play-and-record'); } catch {}
-  ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const even = ctx.createDynamicsCompressor(); even.threshold.value = -10; even.ratio.value = 4; even.connect(ctx.destination);
+    fx = ctx.createGain(); fx.connect(even); talk = ctx.createGain(); talk.connect(even);
+    // The short effects are ready before the first dart, a line of the caller is unpacked when it is needed.
+    load().then(p => Object.keys(p.effects.index).forEach(k => clip('effects', k))).catch(() => {});
+  }
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
 }
-function tone(f, at, len, gain = .16, type = 'triangle', to = f) {
-  const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
-  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + len);
-  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + .02);
+/** One file with many sounds: the length of the index, the index, then the sounds. */
+export function unpack(data) {
+  const n = new DataView(data).getUint32(0, true);
+  return { data, start: 4 + n, index: JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, n))) };
 }
-const SOUNDS = {
-  dart: () => { tone(190, 0, .09, .5, 'sine', 70); tone(1400, 0, .025, .05, 'square', 500); },
-  score: () => tone(520, .05, .12, .07),
-  miss: () => tone(300, .05, .18, .08, 'triangle', 220),
-  bust: () => { tone(260, 0, .22, .16, 'sawtooth', 180); tone(180, .18, .34, .16, 'sawtooth', 90); },
-  ton: () => [523, 659, 784].forEach((f, i) => tone(f, i * .07, .22)),
-  big: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i * .09, .45)),
-  win: () => [392, 523, 659, 784, 659, 1047].forEach((f, i) => tone(f, i * .12, .4)),
-};
-export function play(name) { if (on && ctx?.state === 'running') SOUNDS[name](); }
-export function call(text) {
-  if (!on || !window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'en-GB'; u.rate = 1.05;
-  speechSynthesis.speak(u);
+const get = name => fetch(new URL(`../sound/${name}.bin`, import.meta.url)).then(r => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }).then(unpack);
+function load() { return packs ??= Promise.all([get('effects'), get('caller')]).then(([effects, caller]) => ({ effects, caller })).catch(e => { packs = null; throw e; }); }
+/** Decoded once, then kept. */
+function clip(pack, name) {
+  const key = pack + name;
+  if (!clips.has(key)) clips.set(key, load().then(p => {
+    const { data, start, index } = p[pack], [at, size] = index[name];
+    return ctx.decodeAudioData(data.slice(start + at, start + at + size));
+  }).catch(e => { clips.delete(key); throw e; }));
+  return clips.get(key);
+}
+function run(buffer, to, at, gain = 1) {
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = buffer; g.gain.value = gain; s.connect(g).connect(to); s.start(at); return s;
+}
+const ready = () => on && ctx?.state === 'running';
+export function play(name, gain = 1) {
+  if (!ready()) return;
+  if (name === 'dart') name += 1 + Math.floor(Math.random() * 4);
+  const asked = ctx.currentTime;
+  // A sound that comes much too late is worse than none.
+  clip('effects', name).then(b => { if (ready() && ctx.currentTime - asked < .6) run(b, fx, 0, gain); }).catch(() => {});
+}
+let turn = 0;
+export function hush() { turn++; for (const s of speaking) try { s.stop(); } catch {} speaking = []; }
+/** The caller says these lines after each other. A number is a pause in seconds. He never talks through himself. */
+export async function call(...lines) {
+  if (!ready()) return;
+  hush(); const mine = turn;
+  try {
+    const parts = await Promise.all(lines.map(l => typeof l === 'number' ? l : clip('caller', l)));
+    if (mine !== turn || !ready()) return;
+    let at = ctx.currentTime + .02; const begin = at;
+    for (const p of parts) if (typeof p === 'number') at += p; else { speaking.push(run(p, talk, at)); at += p.duration; }
+    // The hall makes room for him.
+    fx.gain.cancelScheduledValues(begin); fx.gain.setTargetAtTime(.5, begin, .05); fx.gain.setTargetAtTime(1, at - .2, .25);
+  } catch {}
 }
