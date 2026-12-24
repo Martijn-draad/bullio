@@ -92,7 +92,7 @@ function player() {
     !db.me || !account.hasBackend ? '' : s ? `<button class="secondary" data-act="signOut">Sign out</button>${link('Delete account', 'askDelete', '')}` : `<h2>Take your matches with you</h2><p class="soft">With an account they follow you to every device.</p><button class="secondary" data-act="go" data-v="register">Create account</button>${link('Sign in', 'go', 'signin')}`, db.me ? 'home' : 'welcome');
 }
 
-// Behind Play a dart lands on the board, over and over. The film starts and ends in the dark, so it loops unseen.
+// Behind Play three darts make 180, over and over. The film starts and ends in the dark, so it loops unseen.
 let film = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** The picture stays until the film really plays, however long loading takes. */
 const filming = on => document.documentElement.classList.toggle('filming', on);
@@ -111,7 +111,7 @@ function home() {
   const a = db.active && Match.from(db.active), h = db.history, me = totals();
   return `<div class="page">
   <button class="me" data-act="go" data-v="player" aria-label="Change player">${portrait(db.me.name, db.me.photo)}<b>${esc(db.me.name)}</b>${MARK}</button>
-  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?2" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
+  <button class="play" data-act="go" data-v="setup">${film ? '<video class="film" src="img/board-hero.mp4?3" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>' : ''}<b class="title">Play</b><span class="sub">501 against bots or friends</span></button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   <h2>Challenge a bot</h2>
   <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><b class="title">${b.name}</b><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}</div>
