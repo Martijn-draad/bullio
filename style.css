@@ -36,12 +36,15 @@ small { display: block; font-size: 13px; color: var(--muted); }
 .resume { padding: 14px 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); } .resume .icon { color: var(--accent); }
 .bots { display: flex; gap: 20px; overflow-x: auto; margin: 0 -18px; padding: 4px 18px; scrollbar-width: none; } .bots::-webkit-scrollbar { display: none; }
 .bots button { flex: none; text-align: center; font-size: 14px; } .bots .face { width: 84px; height: 84px; margin-bottom: 6px; }
+.stand { position: relative; display: block; flex: none; aspect-ratio: 1; overflow: hidden; transition: color .3s; } .stand > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bots.cards { gap: 16px; } .bots.cards button { width: 152px; } .cards .stand { border-bottom: 1px solid var(--line); }
+.name { display: flex; align-items: baseline; gap: 4px; margin-top: 10px; text-align: left; } .name strong { font-size: 30px; white-space: nowrap; } .name strong:first-child { flex: 1; }
 .bots.small .face { width: 60px; height: 60px; } .bots.small b { color: var(--muted); } .bots.small [aria-pressed=true] b { color: var(--accent); }
 .bots.small b { transition: color .2s; } .bots.small button::after { content: ""; display: block; height: 3px; border-radius: 2px; margin-top: 6px; background: var(--accent); transform: scaleX(0); transition: transform .3s var(--out); } .bots.small [aria-pressed=true]::after { transform: none; }
 .numbers { display: flex; gap: 40px; } .numbers strong { font-size: 54px; }
 /* The chosen bot stands on the bottom edge of his own card. */
 .hero { display: flex; align-items: flex-end; gap: 16px; margin-top: 12px; padding: 20px 18px 0 12px; background: var(--surface); border-radius: 24px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
-.hero img { width: clamp(116px, 39vw, 152px); aspect-ratio: 1; height: auto; flex: none; display: block; animation: rise .42s var(--out); } @keyframes rise { from { translate: 0 14px; } }
+.hero .stand { width: clamp(116px, 39vw, 152px); } .hero img { animation: rise .42s var(--out); } @keyframes rise { from { translate: 0 14px; } }
 .hero div { flex: 1; min-width: 0; align-self: center; padding-bottom: 20px; } .hero p { color: var(--muted); font-size: 15px; margin-top: 6px; } .hero b { display: block; font-size: 15px; line-height: 1.3; margin-top: 8px; }
 .hero h1 { font-size: clamp(36px, 11.5vw, 46px); }
 .hero + .bots { margin-top: 12px; margin-bottom: 10px; }
@@ -122,6 +125,6 @@ dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border
 /* Movement tied to scrolling, where the browser supports it. */
 @supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) {
   .play .board { animation: turn linear both; animation-timeline: scroll(root); animation-range: 0 500px; } @keyframes turn { to { rotate: 18deg; } }
-  .bots .face { animation: edge linear both; animation-timeline: view(inline); } @keyframes edge { 0%, 100% { scale: .82; opacity: .5; } 22%, 78% { scale: 1; opacity: 1; } }
+  .bots :is(.face, .stand) { animation: edge linear both; animation-timeline: view(inline); } @keyframes edge { 0%, 100% { scale: .82; opacity: .5; } 22%, 78% { scale: 1; opacity: 1; } }
 } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition-property: opacity, color, background-color !important; } dialog, ::backdrop { transition: none !important; } }

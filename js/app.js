@@ -34,6 +34,16 @@ const ICON = {
 };
 const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const face = key => `<img class="face" src="img/${key}.png" alt="">`;
+/** A bot in front of a dartboard in his own colour. Same drawing as BotStand.swift. */
+const halo = (() => {
+  const at = (r, deg) => `${(50 + 47 * r * Math.cos(deg * Math.PI / 180)).toFixed(2)} ${(53 + 47 * r * Math.sin(deg * Math.PI / 180)).toFixed(2)}`;
+  const dark = [[0, .56], [.56, .65], [.65, .91], [.91, 1]].flatMap(([a, b], band) => [...Array(20).keys()].filter(i => (i + band) % 2 === 0).map(i => {
+    const s = i * 18 - 99, e = s + 18;
+    return `M${at(b, s)}A${47 * b} ${47 * b} 0 0 1 ${at(b, e)}L${at(a, e)}${a ? `A${47 * a} ${47 * a} 0 0 0 ${at(a, s)}` : ''}Z`;
+  })).join('');
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="53" r="47" fill="currentColor"/><path d="${dark}" fill="#000" fill-opacity=".24"/></svg>`;
+})();
+const stand = (b, mood) => `<span class="stand" style="color:${b.tint}">${halo}<img data-key="${b.id}" src="img/${b.id}-${mood}.png" alt=""></span>`;
 /** Someone's photo, or the first letters of their name. */
 const portrait = (name, photo) => photo ? `<img class="face photo" src="${esc(photo)}" alt="">` : `<span class="face letters" aria-hidden="true"><svg viewBox="0 0 100 100"><text x="50" y="68">${esc(initials(name))}</text></svg></span>`;
 /** The chosen bot's text in the space of the longest one, so the card keeps its height. */
@@ -96,7 +106,7 @@ function home() {
   <button class="play" data-act="go" data-v="setup"><strong>Play</strong><span>501 against bots or friends</span>${boardSVG()}</button>
   ${a ? `<button class="row resume" data-act="resume"><span><b>Continue your match</b><small>${a.m.players.map((p, i) => `${esc(p.name)} ${a.remaining(i)}`).join(', ')}</small></span>${icon('again')}</button>` : ''}
   <h2>Challenge a bot</h2>
-  <div class="bots">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${face(b.id)}<b>${b.name}</b><small>${b.avg} avg</small></button>`).join('')}</div>
+  <div class="bots cards">${BOTS.map(b => `<button data-act="challenge" data-v="${b.id}">${stand(b, 'neutral')}<span class="name"><strong>${b.name}</strong><strong>${b.avg}</strong><small>avg</small></span></button>`).join('')}</div>
   <h2>Your numbers</h2>
   ${h.length ? `<div class="numbers">${[[one(me.avg), 'Average'], [me.chances ? Math.round(me.outs / me.chances * 100) + '%' : '–', 'Checkout'], [me.n180, '180s']].map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>` : '<p class="soft">Play a match and your average, checkouts and 180s appear here.</p>'}
   ${h.length ? `<h2>Recent matches</h2>${h.slice(0, 8).map(m => {
@@ -114,7 +124,7 @@ function setup() {
   const step = (k, title, note, min, max) => `<div class="step"><span><b class="tick">${title}</b><small class="tick">${note}</small></span><button data-act="step" data-k="${k}" data-v="-2" ${s[k] <= min ? 'disabled' : ''} aria-label="Fewer ${k}">−</button><button data-act="step" data-k="${k}" data-v="2" ${s[k] >= max ? 'disabled' : ''} aria-label="More ${k}">+</button></div>`;
   return `<div class="page"><button class="iconbtn" data-act="go" data-v="home" aria-label="Back">${icon('back')}</button>
   ${choice('mode', [['bot', 'Bot'], ['friend', 'Friend'], ['practice', 'Practice']], s.mode)}
-  ${s.mode === 'bot' ? `<div class="hero"><img data-key="${b.id}" src="img/${b.id}-smug.png" alt=""><div><h1 data-key="${b.id}">${b.name}</h1><b class="won even">${tallest(b, x => `${x.avg} avg, ${STYLE[x.style]}`)}</b><p class="even">${tallest(b, x => x.tagline)}</p></div></div>
+  ${s.mode === 'bot' ? `<div class="hero">${stand(b, 'smug')}<div><h1 data-key="${b.id}">${b.name}</h1><b class="won even">${tallest(b, x => `${x.avg} avg, ${STYLE[x.style]}`)}</b><p class="even">${tallest(b, x => x.tagline)}</p></div></div>
   <div class="bots small">${BOTS.map(x => `<button data-act="set" data-k="bot" data-v="${x.id}" aria-pressed="${x.id === s.bot}" aria-label="${x.name}">${face(x.id)}<b>${x.avg}</b></button>`).join('')}</div>` : ''}
   ${s.mode === 'friend' ? `<label class="field">Your friend’s name<input id="friend" maxlength="14" autocomplete="off" enterkeyhint="done" value="${esc(db.friend)}"></label>` : ''}
   <h3>Start score</h3>${choice('start', [[501, '501'], [301, '301']], s.start)}
