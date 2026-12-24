@@ -55,7 +55,13 @@ export function ghost(app) {
   const g = app.cloneNode(true), rows = app.querySelectorAll('.bots');
   Object.assign(g.style, { position: 'fixed', left: 0, right: 0, top: -scrollY + 'px', pointerEvents: 'none', zIndex: 1 });
   g.inert = true; g.setAttribute('aria-hidden', 'true');
-  for (const v of g.querySelectorAll('video')) v.remove();
+  const films = app.querySelectorAll('video');
+  // A copy of a film is empty; the frame that was on screen takes its place.
+  g.querySelectorAll('video').forEach((v, i) => {
+    const from = films[i], c = document.createElement('canvas');
+    if (!v.classList.contains('film') || !from.videoWidth) return v.remove();
+    c.className = 'film'; c.width = from.videoWidth; c.height = from.videoHeight; c.getContext('2d').drawImage(from, 0, 0); v.replaceWith(c);
+  });
   app.after(g);
   g.querySelectorAll('.bots').forEach((r, i) => { r.scrollLeft = rows[i].scrollLeft; });
   leave(g, 110);
