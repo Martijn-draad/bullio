@@ -36,10 +36,10 @@ const ICON = {
 };
 /** The bar at the bottom. Same tabs as RootView.swift. */
 const TABS = {
-  home: ['Home', '<path d="M11 3.4a1.6 1.6 0 012 0l7.4 6.1a1.7 1.7 0 01.6 1.3v8.4a1.8 1.8 0 01-1.8 1.8h-4.1V15a1 1 0 00-1-1h-4.2a1 1 0 00-1 1v6H4.8a1.8 1.8 0 01-1.8-1.8v-8.4a1.7 1.7 0 01.6-1.3z"/>'],
-  botlist: ['Bots', '<circle cx="8.6" cy="8" r="4"/><path d="M1.5 19.3c0-3.5 3.2-5.7 7.1-5.7s7.1 2.2 7.1 5.7c0 .7-.5 1.2-1.2 1.2H2.7c-.7 0-1.2-.5-1.2-1.2zM15.3 11.7a3.7 3.7 0 100-7.3 6 6 0 010 7.3zM17.7 20.5h3.7c.7 0 1.1-.5 1.1-1.1 0-3-2.5-5.1-5.8-5.3 1.7 1.4 2.3 3.6 1 6.4z"/>'],
+  home: ['Play', '<path d="M7 4.9v14.2a1.9 1.9 0 0 0 2.9 1.6l11.2-7.1a1.9 1.9 0 0 0 0-3.2L9.9 3.3A1.9 1.9 0 0 0 7 4.9z"/>'],
   stats: ['Stats', '<rect x="3" y="12" width="4.8" height="9" rx="1.4"/><rect x="9.6" y="3" width="4.8" height="18" rx="1.4"/><rect x="16.2" y="8" width="4.8" height="13" rx="1.4"/>'],
   player: ['Profile', '<path fill-rule="evenodd" d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 4.2a3.7 3.7 0 110 7.4 3.7 3.7 0 010-7.4zM5.9 17.6c1.1-1.9 3.4-3 6.1-3s5 1.1 6.1 3a8.3 8.3 0 01-12.2 0z"/>'],
+  settings: ['Settings', `<g fill="none" stroke="currentColor"><circle cx="12" cy="12" r="5.6" stroke-width="4.4"/><path stroke-width="3.8" d="${Array.from({ length: 8 }, (_, i) => { const [x, y] = [Math.sin(i * Math.PI / 4), Math.cos(i * Math.PI / 4)]; return `M${12 + x * 7} ${12 + y * 7}L${12 + x * 10.4} ${12 + y * 10.4}`; }).join('')}"/></g>`],
 };
 const icon = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const face = key => `<img class="face" src="img/${key}.png" alt="">`;
@@ -56,7 +56,7 @@ const choice = (name, options, now) => `<div class="choice" role="group" data-ke
 
 let screen = 'home', session = null, result = null, ring = '', lastPlayer = null;
 function go(name) {
-  if (name === 'setup' && screen in TABS) setupFrom = screen;
+  if (name === 'setup' && tab()) setupFrom = screen;
   ghost(app);
   screen = name; app.html = null; app.innerHTML = ''; app.className = name;
   if (name !== 'match') { session?.stop(); session = null; wake(false); }
@@ -68,15 +68,17 @@ function render() {
   renderNav();
   if (screen === 'match') return renderMatch();
   const first = app.html == null;
-  put(app, ({ home, botlist, stats, player, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
+  put(app, ({ home, botlist, stats, player, settings, setup, result: resultScreen, welcome, register, verify, signin, forgot, reset })[screen]());
   if (first) rollFilm($('.film', app));
 }
 
+/** The list of bots belongs to Play. */
+const tab = () => screen === 'botlist' ? 'home' : screen in TABS ? screen : null;
 function renderNav() {
-  const on = !!db.me && screen in TABS;
+  const now = db.me && tab(), on = !!now;
   $('#nav').hidden = !on;
   document.documentElement.classList.toggle('tabbed', on);
-  if (on) put($('#nav'), Object.entries(TABS).map(([id, [name, shape]]) => `<button data-act="go" data-v="${id}" ${id === screen ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>${name}</button>`).join(''));
+  if (on) put($('#nav'), Object.entries(TABS).map(([id, [name, shape]]) => `<button data-act="go" data-v="${id}" ${id === now ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>${name}</button>`).join(''));
 }
 
 // MARK: Player, home, bots, stats, setup, result
@@ -98,15 +100,15 @@ const welcome = () => `<div class="page hello">${LOGO}
     : '<button class="primary" data-act="go" data-v="player">Create your player</button><p class="soft fine">Your player and matches stay on this phone.</p>'}</div>`;
 const photoPick = () => `<div class="pick">${portrait(draft.name || '?', draft.photo)}<label class="secondary filebtn">${draft.photo ? 'Change photo' : 'Add a photo'}<input type="file" accept="image/*" id="photo"></label>${draft.photo ? link('Remove photo', 'noPhoto', '') : ''}</div>`;
 const register = () => form('register', 'Create account', 'Your matches follow you to every device.', photoPick() +
-  field('username', 'Username', `autocomplete="username" autocapitalize="none" maxlength="16" value="${esc(draft.name ?? '')}"`) + EMAIL() + field('password', 'Password', 'type="password" autocomplete="new-password"'), 'Create account', link('I already have an account', 'go', 'signin'), db.me ? 'player' : 'welcome');
+  field('username', 'Username', `autocomplete="username" autocapitalize="none" maxlength="16" value="${esc(draft.name ?? '')}"`) + EMAIL() + field('password', 'Password', 'type="password" autocomplete="new-password"'), 'Create account', link('I already have an account', 'go', 'signin'), db.me ? 'settings' : 'welcome');
 const verify = () => form('verify', 'Check your email', `We sent a code to ${esc(mail)}.`, CODE, 'Verify email', link('Send a new code', 'resend', ''), 'register');
-const signin = () => form('signin', 'Sign in', 'Welcome back to the oche.', EMAIL() + field('password', 'Password', 'type="password" autocomplete="current-password"'), 'Sign in', link('Forgot your password?', 'go', 'forgot'), db.me ? 'player' : 'welcome');
+const signin = () => form('signin', 'Sign in', 'Welcome back to the oche.', EMAIL() + field('password', 'Password', 'type="password" autocomplete="current-password"'), 'Sign in', link('Forgot your password?', 'go', 'forgot'), db.me ? 'settings' : 'welcome');
 const forgot = () => form('forgot', 'Reset password', 'We’ll email you a code to choose a new password.', EMAIL(), 'Send code', '', 'signin');
 const reset = () => form('reset', 'Reset password', `If ${esc(mail)} has an account, a code is on its way. Enter it with your new password.`, CODE + field('password', 'New password', 'type="password" autocomplete="new-password"'), 'Save new password', '', 'forgot');
 function player() {
   const s = account.current();
-  return form('player', db.me ? 'Your player' : 'Who is throwing?', s ? esc(s.email) : 'Your player and matches stay on this phone.', photoPick() + field('name', s ? 'Username' : 'Name', `id="name" maxlength="${s ? 16 : 14}" autocomplete="nickname" enterkeyhint="done" value="${esc(draft.name ?? '')}"`), db.me ? 'Save' : 'Start playing',
-    !db.me || !account.hasBackend ? '' : s ? `<button class="secondary" data-act="signOut">Sign out</button>${link('Delete account', 'askDelete', '')}` : `<h2>Take your matches with you</h2><p class="soft">With an account they follow you to every device.</p><button class="secondary" data-act="go" data-v="register">Create account</button>${link('Sign in', 'go', 'signin')}`, db.me ? 'home' : 'welcome');
+  return form('player', db.me ? 'Profile' : 'Who is throwing?', s ? esc(s.email) : 'Your player and matches stay on this phone.', photoPick() + field('name', s ? 'Username' : 'Name', `id="name" maxlength="${s ? 16 : 14}" autocomplete="nickname" enterkeyhint="done" value="${esc(draft.name ?? '')}"`), db.me ? 'Save' : 'Start playing',
+    '', db.me ? 'home' : 'welcome');
 }
 
 // Behind Play three darts make 180, over and over. The film starts and ends in the dark, so it loops unseen.
@@ -146,7 +148,18 @@ const matches = list => list.length ? list.map(m => {
   }).join('') : '<p class="soft">Your results show up here after the first one.</p>';
 /** Port of BotsView. */
 function botlist() {
-  return `<div class="page">${bar('<h1>Bots</h1>')}<div class="roster">${coachRow()}</div><div class="bots cards grid">${BOTS.map(botCard).join('')}</div></div>`;
+  return `<div class="page">${bar(back('home') + '<h1>Bots</h1>')}<div class="roster">${coachRow()}</div><div class="bots cards grid">${BOTS.map(botCard).join('')}</div></div>`;
+}
+/** Port of SettingsView. */
+function settings() {
+  const s = account.current();
+  return `<div class="page">${bar('<h1>Settings</h1>')}
+  <h2>Sound</h2>${choice('sound', [['on', 'On'], ['off', 'Off']], db.sound ? 'on' : 'off')}
+  <h2>Scoring</h2>${choice('input', [['camera', 'Camera'], ['pad', 'By hand']], db.input === 'camera' ? 'camera' : 'pad')}
+  <p class="soft">Try the camera on your own board before a match. Nothing is recorded or sent: every picture is analysed on this phone and then dropped.</p>
+  <button class="secondary" data-act="aim">Test the camera</button>
+  ${!account.hasBackend ? '' : `<h2>Account</h2>${s ? `<p class="soft">${esc(s.email)}</p><button class="secondary" data-act="signOut">Sign out</button>${link('Delete account', 'askDelete', '')}`
+    : `<p class="soft">With an account your matches follow you to every device.</p><button class="secondary" data-act="go" data-v="register">Create account</button>${link('Sign in', 'go', 'signin')}`}<p class="problem" role="alert"></p>`}</div>`;
 }
 /** Everything you threw, and every match. */
 function stats() {
@@ -356,7 +369,7 @@ function renderAim() {
   if (!sheet.open || sheet.className !== 'aim') return;
   const video = $('video', sheet), found = !!camera.cal;
   if (video.srcObject !== camera.stream) { video.srcObject = camera.stream; video.play().catch(() => {}); }
-  put($('#aimhead'), `<div><h2>${handles ? 'Drag the four dots' : found ? 'Board found' : 'Looking for your board'}</h2><p>${handles ? 'Place each dot on the outer wire of the double ring, at the middle of its number.' : found ? `${PLACE[placement(camera.cal)] ?? 'The phone stands well.'} Is the 20 somewhere else? Tap it. Remove all darts before you start.` : 'Show the whole board, the numbers too. From the side is fine.'}</p></div><button class="iconbtn" data-act="close" aria-label="Close">${icon('x')}</button>`);
+  put($('#aimhead'), `<div><h2>${handles ? 'Drag the four dots' : ['denied', 'insecure', 'unavailable'].includes(camera.access) ? 'Camera is off' : found ? 'Board found' : 'Looking for your board'}</h2><p>${handles ? 'Place each dot on the outer wire of the double ring, at the middle of its number.' : camera.access === 'denied' ? 'Allow it in your browser settings.' : camera.access === 'insecure' ? 'It only works on an https address.' : camera.access === 'unavailable' ? 'It is missing or in use by another app.' : found ? `${PLACE[placement(camera.cal)] ?? 'The phone stands well.'} Is the 20 somewhere else? Tap it. Remove all darts before you start.` : 'Show the whole board, the numbers too. From the side is fine.'}</p></div><button class="iconbtn" data-act="close" aria-label="Close">${icon('x')}</button>`);
   put($('#aimfoot'), handles ? '<button class="secondary" data-act="handCancel">Cancel</button><button class="primary" data-act="handUse">Use this</button>'
     : found ? '<button class="secondary" data-act="search">Search again</button><button class="primary" data-act="close">Looks good</button>' : '<button class="secondary" data-act="hand">Align by hand</button>');
   drawRings($('.rings', sheet), handles ? fromHandles(handles, camera.size.w, camera.size.h) ?? camera.cal : camera.cal);
@@ -377,12 +390,12 @@ sheet.addEventListener('pointermove', e => {
 });
 for (const t of ['pointerup', 'pointercancel']) sheet.addEventListener(t, () => { dragging = null; });
 // The sheet keeps its content while it slides away.
-sheet.addEventListener('close', () => { handles = dragging = null; setTimeout(() => { if (!sheet.open) { sheet.innerHTML = ''; sheet.className = ''; } }, 320); });
+sheet.addEventListener('close', () => { handles = dragging = null; if (!session) camera.stop(); setTimeout(() => { if (!sheet.open) { sheet.innerHTML = ''; sheet.className = ''; } }, 320); });
 const openSheet = (cls, html) => { sheet.className = cls; sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); };
 
 // MARK: Actions
 const ACTIONS = {
-  go: v => { if (v === screen && v in TABS) return scrollTo({ top: 0, behavior: 'smooth' }); if (v === 'player' && screen in TABS) draft = { ...db.me }; if (v === 'welcome') draft = {}; go(v); },
+  go: v => { if (v === screen && v in TABS) return scrollTo({ top: 0, behavior: 'smooth' }); if (v === 'player' && tab()) draft = { ...db.me }; if (v === 'welcome') draft = {}; go(v); },
   noPhoto: () => { delete draft.photo; refreshPhoto(); },
   photoDone: () => { draft.photo = cropper.result(); sheet.close(); refreshPhoto(); },
   resend: (v, k, ev, b) => busy(b, async () => { await account.resend(mail); b.textContent = 'Code sent again'; }),
@@ -393,14 +406,14 @@ const ACTIONS = {
   askDelete: () => openSheet('ask', '<h2>Delete your account?</h2><p>This removes your account, photo and all matches, everywhere. It can’t be undone.</p><p class="problem" role="alert"></p><button class="primary" data-act="close">Keep my account</button><button class="secondary bad" data-act="deleteAccount">Delete account</button>'),
   deleteAccount: (v, k, ev, b) => busy(b, async () => { await account.deleteAccount(); sheet.close(); forget(); }),
   challenge: v => { db.setup.mode = 'bot'; db.setup.bot = v; save(); go('setup'); },
-  set: (v, k) => { if (k === 'input') db.input = v; else if (k === 'unit') playFor(v); else db.setup[k] = /^\d+$/.test(v) ? +v : v; save(); render(); },
+  set: (v, k) => { if (k === 'input') db.input = v; else if (k === 'sound') setSound(db.sound = v === 'on'); else if (k === 'unit') playFor(v); else db.setup[k] = /^\d+$/.test(v) ? +v : v; save(); render(); },
   goal: v => { db.goal = coach().avg + +v; if (screen === 'setup') db.setup.bot = 'own-'; save(); render(); },
   step: (v, k) => { db.setup[k] += +v; save(); render(); },
   start: startMatch,
   resume: () => openMatch(Match.from(db.active)),
   leave: () => {
     if (!session.e.canUndo) { db.active = null; save(); return go('home'); }
-    openSheet('ask', '<h2>Leave this match?</h2><p>You can continue a saved match from the home screen.</p><button class="primary" data-act="close">Keep playing</button><button class="secondary" data-act="keep">Save and leave</button><button class="secondary bad" data-act="drop">Delete match</button>');
+    openSheet('ask', '<h2>Leave this match?</h2><p>You can continue a saved match from Play.</p><button class="primary" data-act="close">Keep playing</button><button class="secondary" data-act="keep">Save and leave</button><button class="secondary bad" data-act="drop">Delete match</button>');
   },
   keep: () => { sheet.close(); go('home'); },
   drop: () => { sheet.close(); session.stop(); db.active = null; save(); go('home'); },

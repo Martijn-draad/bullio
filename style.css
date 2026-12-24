@@ -187,3 +187,4 @@ dialog canvas { width: min(100%, 44dvh); aspect-ratio: 1; margin: 0 auto; border
 .bar h1 { font-size: 31px; }
 .roster > .own:only-child { border: 0; } .page > .numbers { margin-top: 6px; }
 .bots.grid { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 0; overflow: visible; } .bots.grid button { width: auto; height: auto; aspect-ratio: 164 / 224; animation: none; }
+.bar .iconbtn + h1 { margin-right: auto; }
