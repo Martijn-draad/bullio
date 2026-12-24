@@ -68,6 +68,14 @@ ok('shadows and pulled darts do not count', () => {
     while (s.darts.length) { s.darts.shift(); assert.deepEqual(feed(p, s, 6).map(e => e.d?.s ?? e.t), s.darts.length ? [] : ['removed']); }
   }
 });
+ok('the shadow of a player is not a dart', () => {
+  for (const [from, to] of [[.35, 2], [-1, .6]]) {
+    const s = new Scene({ light: .7 }), p = new Pipeline(); feed(p, s);
+    const f = s.render(3); for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) if (x / f.width > from && x / f.width < to) for (let c = 0, i = (y * f.width + x) * 4; c < 3; c++) f.px[i + c] *= .6;
+    assert.deepEqual(Array.from({ length: 12 }, () => p.process(f)).flat(), []); assert.deepEqual(feed(p, s, 6), []);
+    s.darts.push({ tip: centerOf('T20') }); assert.deepEqual(feed(p, s).map(e => e.d?.s), ['T20']);
+  }
+});
 ok('a new visit starts without an empty board in view', () => {
   const s = new Scene(), p = new Pipeline(); feed(p, s);
   for (const seg of ['13', '5', 'T19']) { s.darts.push({ tip: centerOf(seg) }); feed(p, s); }

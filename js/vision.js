@@ -412,12 +412,13 @@ export function reading(p, shape) {
  *  so the wires fall on top of each other again. */
 function align(a, b) {
   let out = a;
+  const lit = boxMean(b.subarray(0, A), N, N, 12); // a shadow across the board is not a shift, so brightness is compared per place
   for (let round = 0; round < 2; round++) {
-    const m = Array.from({ length: 6 }, () => new Float64Array(7)), g = medianRatio(out, b, 0);
+    const m = Array.from({ length: 6 }, () => new Float64Array(7)), own = boxMean(out.subarray(0, A), N, N, 12);
     for (let y = 3; y < N - 3; y += 2) for (let x = 3; x < N - 3; x += 2) {
       const i = y * N + x, gx = (out[i + 1] - out[i - 1]) / 2, gy = (out[i + N] - out[i - N]) / 2;
       if (gx * gx + gy * gy < 36 || !out[i - 3 * N] || !out[i + 3 * N] || !out[i - 3] || !out[i + 3]) continue;
-      const d = b[i] / g - out[i];
+      const d = b[i] * own[i] / Math.max(1, lit[i]) - out[i];
       if (Math.abs(d) > 45) continue; // a dart, not a shift
       const u = x / N - .5, v = y / N - .5, r = [gx, gx * u, gx * v, gy, gy * u, gy * v];
       for (let j = 0; j < 6; j++) { for (let k = j; k < 6; k++) m[j][k] += r[j] * r[k]; m[j][6] += r[j] * d; }
@@ -452,7 +453,8 @@ function medianRatio(a, b, plane) {
   const ratios = [];
   for (let i = plane, end = plane + A; i < end; i += 97) if (a[i] > 25 && b[i] > 5) ratios.push(b[i] / a[i]);
   ratios.sort((x, y) => x - y);
-  return ratios.length ? Math.min(1.6, Math.max(.6, ratios[ratios.length >> 1])) : 1;
+  if (!ratios.length) return 1;
+  return Math.min(1.6, Math.max(.6, ratios[ratios.length >> 1]));
 }
 const smooth = (r, o) => {
   for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
@@ -471,14 +473,19 @@ function difference(a, b, plain = false) {
   });
   if (planes.length === 1) return d[0].map(Math.abs);
   const [dr, dg, db] = d, out = new Float32Array(A), gr = medianRatio(a, b, A), gg = medianRatio(a, b, 2 * A), gb = medianRatio(a, b, 3 * A);
+  // Somebody's shadow over most of the board makes the rest look brighter. More evenly brighter places than a dart can cover: that is light.
+  let even = 0;
+  const light = new Float32Array(A);
   for (let i = 0; i < A; i++) {
     if (!a[i]) continue;
-    const x = dr[i], y = dg[i], z = db[i], full = Math.max(Math.abs(.299 * x + .587 * y + .114 * z), .75 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
+    const x = dr[i], y = dg[i], z = db[i], full = out[i] = Math.max(Math.abs(.299 * x + .587 * y + .114 * z), .75 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
     const r = a[i + A] * gr, g = a[i + 2 * A] * gg, l = a[i + 3 * A] * gb, k = 1 + (x * r + y * g + z * l) / (r * r + g * g + l * l + 1);
-    if (plain || k >= 1 || k < .2) { out[i] = full; continue; }
+    if (plain || k < .2 || k > 2) continue;
     const rest = Math.max(Math.abs(x - (k - 1) * r), Math.abs(y - (k - 1) * g), Math.abs(z - (k - 1) * l)), t = Math.min(1, (k - .2) / .12);
-    out[i] = full * (1 - t) + Math.min(full, rest) * t;
+    if (k < 1) out[i] = full * (1 - t) + Math.min(full, rest) * t;
+    else { light[i] = Math.min(full, rest) + 1e-3; if (full > 5 && rest < .4 * full) even++; }
   }
+  if (even > .025 * A) for (let i = 0; i < A; i++) if (light[i]) out[i] = light[i];
   return out;
 }
 const thresholdOf = diff => {
@@ -780,9 +787,10 @@ export class Pipeline {
   }
   clear(view) { this.empty = this.reference = view; this.ignoring = null; this.shifted = false; this.darts = this.blocked = 0; this.status = 'ready'; return [{ t: 'removed' }]; }
   lose(status = 'lost') { this.forget(); this.status = status; return [{ t: 'lost' }]; }
-  /** Follows slow light changes. */
+  /** Follows slow light changes. A shadow that will leave again stays out of it. */
   blend(view) {
-    const r = mix(this.reference, view, .05);
+    const r = this.reference.slice(), g = medianRatio(r, view, 0);
+    for (let i = 0; i < A; i++) if (Math.abs(view[i] - r[i] * g) < 10) for (let j = i; j < r.length; j += A) r[j] += (view[j] - r[j]) * .05;
     if (this.taken?.of === this.reference) this.taken.of = r;
     this.reference = r;
     if (!this.darts) this.empty = r;
